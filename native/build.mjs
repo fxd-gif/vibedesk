@@ -11,7 +11,8 @@ const here = import.meta.dirname
 const root = path.resolve(here, '..')
 const required = process.argv.includes('--required')
 const exe = (name) => (process.platform === 'win32' ? `${name}.exe` : name)
-const BINS = ['vibedesk-bridge']
+// Planke 1: Brücke zu Claude Code, Planke 3: Terminal-Host
+const BINS = ['vibedesk-bridge', 'vibedesk-ptyd']
 
 function findCargo() {
   for (const c of [process.env.CARGO, 'cargo', path.join(os.homedir(), '.cargo', 'bin', exe('cargo'))]) {

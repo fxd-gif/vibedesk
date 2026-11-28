@@ -1,0 +1,17 @@
+[package]
+name = "vibedesk-ptyd"
+version = "0.1.0"
+description = "Terminal host for VibeDesk: keeps the ConPTY sessions alive while the app restarts (updates, crashes)"
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+
+[dependencies]
+# ConPTY und Prozesse direkt über kernel32 (src/conpty.rs) – kein winapi/windows-sys, siehe native/README.md
+serde_json = "1"
+
+# Ende zu Ende mit echtem Host-Prozess – nicht unter tests/, das ist im Repo für lokale Tests reserviert
+[[test]]
+name = "host"
+path = "e2e/host.rs"
