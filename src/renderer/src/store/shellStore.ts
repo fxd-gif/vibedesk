@@ -5,7 +5,7 @@ import { api, errorText } from '../api'
 import type { ShellInfo } from '../../../shared/types'
 import { alert } from './dialogStore'
 import { kindOf, shellWin } from './sessionStore'
-import { createTerminal, disposeTerminal } from './terminals'
+import { createTerminal, disposeTerminal, replayInto } from './terminals'
 import { useUi } from './uiStore'
 
 interface ShellStore {
@@ -67,7 +67,10 @@ export function wireShells(): void {
 export async function restoreShells(): Promise<void> {
   await api.shells.list().then((list) => {
     if (!list.length) return
-    for (const info of list) createTerminal(info.id, { kind: 'shell', cwd: info.cwd })
+    for (const info of list) {
+      createTerminal(info.id, { kind: 'shell', cwd: info.cwd })
+      void replayInto(info.id, 'shell')
+    }
     useShells.setState({ shells: list })
     const ui = useUi.getState()
     list.filter((s) => !s.attachedTo).forEach((s) => ui.openWin(shellWin(s.id)))

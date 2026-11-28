@@ -53,7 +53,8 @@ export function cleanPasteDir(dir: string, now = Date.now()): void {
   }
 }
 
-export function registerTerminalIpc(d: { shells: ShellManager; projects: ProjectStore; pasteDir: string }): void {
+/** restored: Shells, die im Terminal-Host einen Neustart überlebt haben, sind übernommen */
+export function registerTerminalIpc(d: { shells: ShellManager; projects: ProjectStore; pasteDir: string; restored?: () => Promise<unknown> }): void {
   cleanPasteDir(d.pasteDir)
 
   ipcMain.handle('terminal:readClipboard', async () => {
@@ -123,7 +124,8 @@ export function registerTerminalIpc(d: { shells: ShellManager; projects: Project
   })
   ipcMain.handle('terminal:writeClipboard', (_e, text: unknown) => (typeof text === 'string' ? clipboard.writeText(text) : undefined))
 
-  ipcMain.handle('shells:start', (_e, projectId: unknown, attachedTo: unknown) => {
+  ipcMain.handle('shells:start', async (_e, projectId: unknown, attachedTo: unknown) => {
+    await d.restored?.()
     const p = typeof projectId === 'string' ? d.projects.get(projectId) : undefined
     if (!p) throw new Error(t('Projekt nicht gefunden'))
     return d.shells.start(p, typeof attachedTo === 'string' ? attachedTo : undefined)
@@ -133,5 +135,8 @@ export function registerTerminalIpc(d: { shells: ShellManager; projects: Project
   ipcMain.on('shells:resize', (_e, id: unknown, cols: unknown, rows: unknown) => {
     if (typeof id === 'string' && Number.isInteger(cols) && Number.isInteger(rows)) d.shells.resize(id, cols as number, rows as number)
   })
-  ipcMain.handle('shells:list', () => d.shells.list())
+  ipcMain.handle('shells:list', async () => {
+    await d.restored?.()
+    return d.shells.list()
+  })
 }

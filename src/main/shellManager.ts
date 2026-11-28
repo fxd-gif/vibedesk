@@ -35,15 +35,27 @@ export class ShellManager {
     const kind = this.o.kind()
     const { file, args } = shellCommand(kind)
     const id = randomUUID()
-    const pty = this.o.spawn(file, args, { cwd: project.path, env: shellEnv(this.o.env ?? process.env), cols: 100, rows: 24 })
     const info: ShellInfo = { id, projectId: project.id, name: project.name, cwd: project.path, kind, ...(attachedTo ? { attachedTo } : {}) }
+    const pty = this.o.spawn(file, args, { cwd: project.path, env: shellEnv(this.o.env ?? process.env), cols: 100, rows: 24, meta: { kind: 'shell', info } })
     this.shells.set(id, { info, pty })
+    this.wire(id, pty)
+    return info
+  }
+
+  /** Shell aus einem früheren Start von VibeDesk übernehmen, die im Terminal-Host weitergelaufen ist */
+  adopt(info: ShellInfo, pty: PtyLike): boolean {
+    if (this.shells.has(info.id)) return false
+    this.shells.set(info.id, { info, pty })
+    this.wire(info.id, pty)
+    return true
+  }
+
+  private wire(id: string, pty: PtyLike): void {
     pty.onData((d) => this.dataCbs.forEach((cb) => cb(id, d)))
     pty.onExit(({ exitCode }) => {
       this.shells.delete(id)
       this.exitCbs.forEach((cb) => cb(id, exitCode))
     })
-    return info
   }
 
   write(id: string, data: string): void {
@@ -65,8 +77,12 @@ export class ShellManager {
     }
   }
 
-  stopAll(): void {
-    ;[...this.shells.keys()].forEach((id) => this.stop(id))
+  /** keep: Shells, die im Terminal-Host weiterlaufen (Update) – nur loslassen */
+  stopAll(keep?: (pty: PtyLike) => boolean): void {
+    for (const [id, s] of [...this.shells]) {
+      if (keep?.(s.pty)) this.shells.delete(id)
+      else this.stop(id)
+    }
   }
 
   list(): ShellInfo[] {

@@ -309,6 +309,8 @@ export interface Settings {
   doneCount: number
   /** um einen GitHub-Stern schon gebeten (passiert nur einmal) */
   starAsked: boolean
+  /** Terminals im Terminal-Host (Rust, überlebt Updates und Abstürze) oder wie bisher node-pty – wirkt beim nächsten Start */
+  ptyHost: 'native' | 'node'
 }
 
 /** Arbeitsbereich eines Projekts: offene Werkzeug-Fenster und wo sie liegen */
@@ -329,6 +331,13 @@ export type EnergySaver = 'auto' | 'on' | 'off'
 
 export type TerminalCursor = 'block' | 'bar' | 'underline'
 export type ShellKind = 'powershell' | 'pwsh' | 'cmd'
+
+/** Was ein Terminal-Host nach einem Neustart von VibeDesk zu einer Session aufbewahrt hat */
+export interface TermReplay {
+  data: string
+  cols: number
+  rows: number
+}
 
 /** Eigenes Shell-Terminal in einem Projektordner */
 export interface ShellInfo {
@@ -496,6 +505,8 @@ export interface VibedeskApi {
     write(id: string, data: string): void
     resize(id: string, cols: number, rows: number): void
     list(): Promise<SessionInfo[]>
+    /** Nach einem Neustart: Ausgabe, die der Terminal-Host aufbewahrt hat (einmal abholbar, sonst null) */
+    replay(id: string): Promise<TermReplay | null>
     /** Sessions, die VibeDesk nicht selbst gestartet hat, die sich aber per Hook melden */
     externals(): Promise<SessionInfo[]>
   }
@@ -506,6 +517,7 @@ export interface VibedeskApi {
     write(id: string, data: string): void
     resize(id: string, cols: number, rows: number): void
     list(): Promise<ShellInfo[]>
+    replay(id: string): Promise<TermReplay | null>
   }
   /** Zwischenablage und Dateien fürs Terminal */
   terminal: {

@@ -42,7 +42,8 @@ import { ipcMain, powerMonitor, powerSaveBlocker } from 'electron'
 import { randomBytes } from 'crypto'
 import * as pty from '@lydell/node-pty'
 import { HookServer, type BrainResult } from './hookServer'
-import { SessionManager } from './sessionManager'
+import { SessionManager, type PtyLike, type SpawnFn } from './sessionManager'
+import { adoptOrphans, PTYD_FILE, PtyHost, ptyMode, sessionsSurviveQuit, type HostPty, type QuitReason } from './ptyHost'
 import { OutputBatcher } from './outputBatcher'
 import { OverlayServer } from './overlayServer'
 import { basename } from 'path'
@@ -193,6 +194,27 @@ app.whenReady().then(async () => {
   // Claude-Code-Version gleich mit ermitteln (~110 ms): ab 2.1.139 laufen Hooks ohne Shell. Höchstens 3 s darauf warten.
   const versionKnown = process.env.VIBEDESK_CLAUDE_CMD ? Promise.resolve() : Promise.race([claudeVersion(), new Promise((r) => setTimeout(r, 3000))])
   const settings = new SettingsStore(join(userData, 'settings.json'), DEFAULT_SETTINGS(app.getPath('documents')))
+  // Terminal-Host (Rust, Planke 3): Sessions überleben Updates und Abstürze. Vorerst nur mit ptyHost: 'native' bzw.
+  // VIBEDESK_PTY=native; startet der Host nicht oder bricht er weg, laufen Terminals wie bisher über node-pty.
+  const nodeSpawn: SpawnFn = (file, args, o) => pty.spawn(file, args, { name: 'xterm-256color', cwd: o.cwd, env: o.env, cols: o.cols, rows: o.rows })
+  let ptyHost: PtyHost | null = null
+  const ptyHostReady =
+    ptyMode(process.env.VIBEDESK_PTY, settings.get().ptyHost) === 'native'
+      ? PtyHost.open({
+          source: join(app.isPackaged ? process.resourcesPath : join(app.getAppPath(), 'resources'), 'bin', PTYD_FILE),
+          binDir: join(userData, 'bin'),
+          portFile: join(userData, 'ptyd.json'),
+          logFile: join(userData, 'ptyd.log'),
+          client: `VibeDesk ${app.getVersion()}`,
+          nodeSpawn,
+          log: (msg, e) => logError('Terminal-Host', e ? `${msg}: ${e instanceof Error ? e.message : String(e)}` : msg)
+        }).then((h) => (ptyHost = h))
+      : Promise.resolve(null)
+  const spawnPty: SpawnFn = (file, args, o) => (ptyHost ? ptyHost.spawn(file, args, o) : nodeSpawn(file, args, o))
+  /** Update-Neustart oder normales Beenden – entscheidet, ob Sessions im Host weiterlaufen (sessionsSurviveQuit) */
+  let quitReason: QuitReason = 'quit'
+  const keepPty = (): ((p: PtyLike) => boolean) | undefined => (ptyHost && sessionsSurviveQuit(quitReason) ? (p) => !!ptyHost?.owns(p) : undefined)
+  let adopted: Promise<Map<string, HostPty>> = Promise.resolve(new Map())
   setLang(resolveLang(settings.get().language, app.getLocale()))
   if (app.isPackaged || process.env.VIBEDESK_SPLASH) splash = new SplashWindow()
   if (app.isPackaged) registerRunAlias(process.execPath)
@@ -479,7 +501,7 @@ app.whenReady().then(async () => {
   const resource = (f: string): string => (app.isPackaged ? join(process.resourcesPath, f) : join(app.getAppPath(), 'resources', f))
   const forwarderPath = resource('hook-forwarder.js')
   const sessions = new SessionManager({
-    spawn: (file, args, o) => pty.spawn(file, args, { name: 'xterm-256color', ...o }),
+    spawn: spawnPty,
     tmpDir: join(app.getPath('temp'), 'vibedesk'),
     nodeExe: 'node',
     forwarderPath,
@@ -513,18 +535,30 @@ app.whenReady().then(async () => {
   })
   const claudeProjectsDir = join(process.env.CLAUDE_CONFIG_DIR || join(os.homedir(), '.claude'), 'projects')
   // Sessions starten erst nach dem Probelauf der Brücke (wenige ms) und der Versionsabfrage – sonst bekäme die erste Session den JS-Weg bzw. die Shell-Form
-  registerSessionIpc({ sessions, projects, claudeProjectsDir, ready: Promise.all([bridgeReady, versionKnown]) })
+  registerSessionIpc({ sessions, projects, claudeProjectsDir, ready: Promise.all([bridgeReady, versionKnown]), restored: () => adopted })
   registerWrapUpIpc({ sessions, git: gitService, claudeProjectsDir })
   // Eigene Shells neben Claude – gleiche Bündelung der Ausgabe, eigene Kanäle
-  const shells = new ShellManager({ spawn: (file, args, o) => pty.spawn(file, args, { name: 'xterm-256color', ...o }), kind: () => settings.get().terminal.shell })
+  const shells = new ShellManager({ spawn: spawnPty, kind: () => settings.get().terminal.shell })
   const shellOutput = new OutputBatcher((id, d) => send('shell:data', id, d))
   shells.on('data', (id, d) => shellOutput.push(id, d))
   shells.on('exit', (id, code) => {
     shellOutput.flush(id)
     send('shell:exit', id, code)
   })
-  registerTerminalIpc({ shells, projects, pasteDir: join(app.getPath('temp'), 'vibedesk', 'paste') })
-  app.on('before-quit', () => shells.stopAll())
+  // Nach einem Update oder Absturz: Sessions und Shells, die im Terminal-Host weiterliefen, wieder übernehmen.
+  // Ihr Replay holt das Fenster ab, sobald es ihr Terminal angelegt hat.
+  adopted = ptyHostReady.then((h) => (h ? adoptOrphans(h, { session: (i, p) => sessions.adopt(i, p), shell: (i, p) => shells.adopt(i, p) }) : new Map<string, HostPty>()))
+  const takeReplay = async (id: unknown): Promise<ReturnType<HostPty['takeReplay']>> => {
+    const held = await adopted
+    const p = typeof id === 'string' ? held.get(id) : undefined
+    if (!p) return null
+    held.delete(id as string)
+    return p.takeReplay()
+  }
+  ipcMain.handle('sessions:replay', (_e, id: unknown) => takeReplay(id))
+  ipcMain.handle('shells:replay', (_e, id: unknown) => takeReplay(id))
+  registerTerminalIpc({ shells, projects, pasteDir: join(app.getPath('temp'), 'vibedesk', 'paste'), restored: () => adopted })
+  app.on('before-quit', () => shells.stopAll(keepPty()))
   const skills = new SkillStore(
     process.env.VIBEDESK_SKILLS_DIR || join(os.homedir(), '.claude', 'skills'),
     (id) => {
@@ -576,7 +610,9 @@ app.whenReady().then(async () => {
     broker.dropAll()
     void companion.stop()
     brain.flushAll()
-    sessions.stopAll()
+    // Update: Sessions im Terminal-Host nur loslassen, sie laufen weiter; sonst enden sie samt Host wie bisher
+    sessions.stopAll(keepPty())
+    ptyHost?.quit(quitReason)
     hookServer.stop()
   })
   // Streamer-Modus: OBS-Overlay (nur localhost) + Benutzername fürs Schwärzen von Pfaden
@@ -607,6 +643,8 @@ app.whenReady().then(async () => {
       checkNow: !!splash,
       auto: () => settings.get().autoUpdate !== false,
       beforeInstall: async (version) => {
+        // Neustart fürs Update: Sessions im Terminal-Host laufen weiter, die neue Fassung hängt sich wieder an
+        quitReason = 'update'
         // Fensterchen zeigen, Brücke für die Installer-Pause starten, dann erst beenden
         if (!splash?.open) splash = new SplashWindow()
         splash.set({ text: version ? t('Installiere Update {version} …', { version }) : t('Installiere Update …'), percent: null })

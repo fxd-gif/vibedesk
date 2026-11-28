@@ -6,7 +6,7 @@ import { execFile, execFileSync } from 'child_process'
 import { claudeMissingMessage } from '../shared/setupHints'
 import { AGENT_DEFAULT_CMD, agentCommand, agentMissingMessage, parseAgent } from '../shared/agents'
 import { AgentActivity, type ActivityStatus } from '../shared/agentActivity'
-import type { AgentKind, Project, SessionInfo } from '../shared/types'
+import type { AgentKind, Project, SessionInfo, ShellInfo } from '../shared/types'
 import { buildBrainMcpConfig, buildHookSettings, userStatusLine, type NativeBridge } from './hookSettings'
 
 export interface PtyLike {
@@ -17,10 +17,13 @@ export interface PtyLike {
   kill(): void
 }
 
+/** Was der Terminal-Host (ptyHost.ts) zu einer Session aufbewahrt, damit eine neu gestartete App sie wieder anzeigt */
+export type PtyMeta = { kind: 'session'; info: SessionInfo } | { kind: 'shell'; info: ShellInfo }
+
 export type SpawnFn = (
   file: string,
   args: string[],
-  opts: { cwd: string; env: Record<string, string>; cols: number; rows: number }
+  opts: { cwd: string; env: Record<string, string>; cols: number; rows: number; meta?: PtyMeta }
 ) => PtyLike
 
 export interface SessionManagerOptions {
@@ -184,19 +187,10 @@ export class SessionManager {
     delete env.ELECTRON_RUN_AS_NODE
     // Kein /s: der erste Token bleibt unquotiert, damit cmd die Anführungszeichen des Pfads stehen lässt
     const args = ['/d', '/c', cmd, '--settings', settingsFile, ...(mcpFile ? ['--mcp-config', mcpFile] : []), ...(opts.resumeId ? ['--resume', opts.resumeId] : [])]
-    const pty = this.o.spawn('cmd.exe', args, {
-      cwd,
-      env,
-      cols: 100,
-      rows: 30
-    })
     const info: SessionInfo = { id, projectId: project.id, name: sessionName(project, cwd), cwd, agent: 'claude' }
+    const pty = this.o.spawn('cmd.exe', args, { cwd, env, cols: 100, rows: 30, meta: { kind: 'session', info } })
     this.sessions.set(id, { info, pty, settingsFile, mcpFile })
-    pty.onData((d) => this.dataCbs.forEach((cb) => cb(id, d)))
-    pty.onExit(({ exitCode }) => {
-      this.cleanup(id)
-      this.exitCbs.forEach((cb) => cb(id, exitCode))
-    })
+    this.wire(id, pty)
     return info
   }
 
@@ -208,20 +202,40 @@ export class SessionManager {
     const env: Record<string, string> = { ...(process.env as Record<string, string>) }
     // keine Zugangsdaten für den Hook-Server – auch nicht geerbt, falls VibeDesk selbst aus einer Session kommt
     for (const k of ['ELECTRON_RUN_AS_NODE', 'VIBEDESK_SESSION_ID', 'VIBEDESK_PORT', 'VIBEDESK_TOKEN', 'VIBEDESK_ENDPOINT', 'VIBEDESK_USER_STATUSLINE']) delete env[k]
-    const pty = this.o.spawn('cmd.exe', ['/d', '/c', cmd], { cwd, env, cols: 100, rows: 30 })
     const info: SessionInfo = { id, projectId: project.id, name: sessionName(project, cwd), cwd, agent }
+    const pty = this.o.spawn('cmd.exe', ['/d', '/c', cmd], { cwd, env, cols: 100, rows: 30, meta: { kind: 'session', info } })
     const activity = new AgentActivity()
     this.sessions.set(id, { info, pty, activity })
+    this.wire(id, pty, activity)
+    return info
+  }
+
+  /**
+   * Session aus einem früheren Start von VibeDesk übernehmen, die im Terminal-Host weitergelaufen ist (Update,
+   * Absturz). Zählt nicht gegen maxSessions – sie läuft ja schon. Die Temp-Dateien leiten sich aus der ID ab.
+   */
+  adopt(info: SessionInfo, pty: PtyLike): boolean {
+    if (this.sessions.has(info.id)) return false
+    const file = (name: string): string | undefined => {
+      const f = path.join(this.o.tmpDir, name)
+      return fs.existsSync(f) ? f : undefined
+    }
+    const activity = parseAgent(info.agent) === 'claude' ? undefined : new AgentActivity()
+    this.sessions.set(info.id, { info, pty, settingsFile: file(`session-${info.id}.json`), mcpFile: file(`session-${info.id}-mcp.json`), activity })
+    this.wire(info.id, pty, activity)
+    return true
+  }
+
+  private wire(id: string, pty: PtyLike, activity?: AgentActivity): void {
     pty.onData((d) => {
       this.dataCbs.forEach((cb) => cb(id, d))
-      this.emitActivity(id, activity.output(Date.now(), d))
+      if (activity) this.emitActivity(id, activity.output(Date.now(), d))
     })
     pty.onExit(({ exitCode }) => {
       this.cleanup(id)
       this.exitCbs.forEach((cb) => cb(id, exitCode))
     })
-    this.startTicker()
-    return info
+    if (activity) this.startTicker()
   }
 
   write(id: string, data: string): void {
@@ -249,8 +263,12 @@ export class SessionManager {
     }
   }
 
-  stopAll(): void {
-    ;[...this.sessions.keys()].forEach((id) => this.stop(id))
+  /** keep: Sessions, die weiterlaufen (Terminal-Host beim Update) – nur loslassen, nicht beenden, Temp-Dateien bleiben */
+  stopAll(keep?: (pty: PtyLike) => boolean): void {
+    for (const [id, s] of [...this.sessions]) {
+      if (keep?.(s.pty)) this.sessions.delete(id)
+      else this.stop(id)
+    }
   }
 
   list(): SessionInfo[] {

@@ -95,6 +95,8 @@ export interface SessionIpcDeps {
   claudeProjectsDir: string
   /** Sessions starten erst, wenn das erfüllt ist (Probelauf der Rust-Brücke) */
   ready?: Promise<unknown>
+  /** Sessions, die im Terminal-Host einen Neustart überlebt haben, sind übernommen (vorher keine Liste, kein Start) */
+  restored?: () => Promise<unknown>
 }
 
 export function registerNotesIpc(notes: import('./notesStore').NotesStore): void {
@@ -109,6 +111,7 @@ export function registerSessionIpc(d: SessionIpcDeps): void {
   })
   ipcMain.handle('sessions:start', async (_e, projectId: string, resumeId?: string, cwd?: string, agent?: unknown) => {
     await d.ready
+    await d.restored?.()
     const p = d.projects.get(projectId)
     if (!p) throw new Error(t('Projekt nicht gefunden'))
     if (!fs.existsSync(p.path)) throw new Error(t('Projektordner fehlt: {path}', { path: p.path }))
@@ -117,7 +120,10 @@ export function registerSessionIpc(d: SessionIpcDeps): void {
     return info
   })
   ipcMain.handle('sessions:stop', (_e, id: string) => d.sessions.stop(id))
-  ipcMain.handle('sessions:list', () => d.sessions.list())
+  ipcMain.handle('sessions:list', async () => {
+    await d.restored?.()
+    return d.sessions.list()
+  })
   // Dev-Server per Klick: Skript aus package.json im Ordner der Session (auch Worktrees)
   ipcMain.handle('sessions:devScript', (_e, id: unknown) => {
     const s = d.sessions.list().find((x) => x.id === id)

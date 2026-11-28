@@ -9,7 +9,7 @@ import { openSetup } from '../windows/ToolSetup'
 import { alert, choose, confirm } from './dialogStore'
 import { useUi } from './uiStore'
 import { useWorkflow } from './workflowStore'
-import { createTerminal, disposeTerminal } from './terminals'
+import { createTerminal, disposeTerminal, replayInto } from './terminals'
 
 export const termWin = (sessionId: string): string => `term:${sessionId}`
 export const shellWin = (shellId: string): string => `shell:${shellId}`
@@ -100,6 +100,8 @@ export async function restoreSessions(): Promise<void> {
     if (!fresh.length) return
     for (const info of fresh) {
       createTerminal(info.id, { cwd: info.cwd, agent: agentOf(info) })
+      // nach einem Neustart der App: was der Terminal-Host aufbewahrt hat
+      void replayInto(info.id)
       useWorkflow.getState().dispatch({ type: 'start', sessionId: info.id })
     }
     useSessions.setState((s) => ({ sessions: [...s.sessions, ...fresh] }))

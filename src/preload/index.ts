@@ -55,6 +55,7 @@ const api: VibedeskApi = {
     devScript: (id) => ipcRenderer.invoke('sessions:devScript', id),
     resize: (id, cols, rows) => ipcRenderer.send('sessions:resize', id, cols, rows),
     list: () => ipcRenderer.invoke('sessions:list'),
+    replay: (id) => ipcRenderer.invoke('sessions:replay', id),
     externals: () => ipcRenderer.invoke('sessions:externals')
   },
   shells: {
@@ -62,7 +63,8 @@ const api: VibedeskApi = {
     stop: (id) => ipcRenderer.invoke('shells:stop', id),
     write: (id, data) => ipcRenderer.send('shells:write', id, data),
     resize: (id, cols, rows) => ipcRenderer.send('shells:resize', id, cols, rows),
-    list: () => ipcRenderer.invoke('shells:list')
+    list: () => ipcRenderer.invoke('shells:list'),
+    replay: (id) => ipcRenderer.invoke('shells:replay', id)
   },
   terminal: {
     readClipboard: () => ipcRenderer.invoke('terminal:readClipboard'),

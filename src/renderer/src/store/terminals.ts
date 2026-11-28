@@ -300,16 +300,30 @@ function applySettings(s: Settings | null): void {
   })
 }
 
+/** Ausgabe ins Terminal – mit Filter (Streamer-Modus schwärzt Secrets) */
+function writeOutput(id: string, data: string): void {
+  if (!entries.has(id)) return
+  if (transform) transform(id, data, (s) => entries.get(id)?.term.write(s))
+  else entries.get(id)!.term.write(data)
+}
+
+/**
+ * Nach einem Neustart von VibeDesk (Update, Absturz): Ausgabe, die der Terminal-Host aufbewahrt hat, ins neu angelegte
+ * Terminal schreiben – in der Größe, in der sie entstand. Danach zeichnet Claude Code von selbst neu.
+ */
+export async function replayInto(id: string, kind: TermKind = 'claude'): Promise<void> {
+  const r = await (kind === 'shell' ? api.shells.replay(id) : api.sessions.replay(id)).catch(() => null)
+  const e = entries.get(id)
+  if (!r || !e) return
+  if (r.cols > 0 && r.rows > 0) e.term.resize(r.cols, r.rows)
+  writeOutput(id, r.data)
+}
+
 function wire(): void {
   if (wired) return
   wired = true
-  const write = (id: string, data: string): void => {
-    if (!entries.has(id)) return
-    if (transform) transform(id, data, (s) => entries.get(id)?.term.write(s))
-    else entries.get(id)!.term.write(data)
-  }
-  api.on.sessionData(write)
-  api.on.shellData(write)
+  api.on.sessionData(writeOutput)
+  api.on.shellData(writeOutput)
   api.on.sessionExit((id, code) => {
     const e = entries.get(id)
     if (e) e.term.write(`\r\n\x1b[2m— ${agentExitLine(code, e.agent)} —\x1b[0m\r\n`)

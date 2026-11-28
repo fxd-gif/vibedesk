@@ -94,7 +94,8 @@ export const DEFAULT_SETTINGS = (docsDir: string): Settings => ({
   countMeAsked: 0,
   installId: '',
   doneCount: 0,
-  starAsked: false
+  starAsked: false,
+  ptyHost: 'node'
 })
 
 export class SettingsStore {

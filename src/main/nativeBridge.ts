@@ -43,12 +43,13 @@ export function shortPath(p: string): Promise<string | null> {
 /**
  * Kopiert nur, wenn sich die Datei geändert hat. Eine noch laufende alte Fassung lässt Windows nicht
  * überschreiben, aber umbenennen – sie wird beiseitegelegt und beim nächsten Start aufgeräumt.
+ * Genauso für den Terminal-Host (file = vibedesk-ptyd.exe), der ein Update überlebt.
  */
-export function installBridge(source: string, dir: string): string {
+export function installBridge(source: string, dir: string, file = BRIDGE_FILE): string {
   fs.mkdirSync(dir, { recursive: true })
-  const target = path.join(dir, BRIDGE_FILE)
+  const target = path.join(dir, file)
   for (const f of fs.readdirSync(dir)) {
-    if (!f.startsWith(`${BRIDGE_FILE}.old-`) && !f.startsWith(`${BRIDGE_FILE}.new-`)) continue
+    if (!f.startsWith(`${file}.old-`) && !f.startsWith(`${file}.new-`)) continue
     try {
       fs.rmSync(path.join(dir, f), { force: true })
     } catch {
