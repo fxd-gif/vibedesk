@@ -6,6 +6,7 @@ import { lampLook, lampsAnimate, MAX_LAMPS, slotPos, type Lamp } from './lights'
 import { api } from '../api'
 import { useSettings } from '../store/settingsStore'
 import { subscribeLamps } from '../store/lightsStore'
+import { markBrokenImage } from './brokenImages'
 
 /** Akkubetrieb aus dem Main-Prozess (Electron powerMonitor) – zuverlässiger als navigator.getBattery */
 export function useOnBattery(): boolean {
@@ -86,11 +87,12 @@ export function RainCanvas({ scene, customImage, intensity, blur, paused }: Prop
     let alive = true
     const w = Math.round(window.innerWidth)
     const h = Math.round(window.innerHeight)
-    const load: Promise<SceneTextures> = customImage
-      ? renderImageScene(customImage, w, h).catch(() => renderScene('city', w, h))
+    // eigenes Bild lässt sich nicht laden (Datei gelöscht) → App zeigt stattdessen den Zeichenregen
+    const load: Promise<SceneTextures | null> = customImage
+      ? renderImageScene(customImage, w, h).catch(() => (markBrokenImage(customImage), null))
       : Promise.resolve(renderScene(scene, w, h))
     load.then((tx) => {
-      if (!alive) return
+      if (!alive || !tx) return
       const st = glState.current
       if (st) {
         st.sharp = texture(st.gl, 0, tx.sharp, st.sharp)

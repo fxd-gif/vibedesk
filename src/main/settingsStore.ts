@@ -5,6 +5,7 @@ import { DEFAULT_WEBHOOK } from '../shared/webhook'
 import { COMPANION_PORT } from '../shared/companion'
 import { DEFAULT_LOCAL_MUSIC, normalizeLocalMusic } from '../shared/localMusic'
 import { normalizeSecondScreen } from '../shared/secondScreen'
+import { DEFAULT_SCENE, migrateScene, OLD_DEFAULT_SCENE } from '../shared/sceneDefault'
 import { readJson, writeJsonAtomic } from './jsonFile'
 
 export const DEFAULT_STREAM_URL = 'https://stream.laut.fm/lofi'
@@ -21,7 +22,8 @@ export const DEFAULT_SETTINGS = (docsDir: string): Settings => ({
   rainSoundVolume: 0.35,
   rainIntensity: 0.6,
   blur: 0.6,
-  scene: 'city',
+  scene: DEFAULT_SCENE,
+  asciiDefault: true,
   customScenes: [],
   visiblePanels: [],
   windowRects: {},
@@ -119,6 +121,11 @@ export class SettingsStore {
     if (!['lofi', 'spotify', 'local'].includes(this.value.musicSource)) this.value.musicSource = defaults.musicSource
     if (this.value.musicPlayer !== 'local') this.value.musicPlayer = 'lofi'
     if (!this.value.workspaces || typeof this.value.workspaces !== 'object' || Array.isArray(this.value.workspaces)) this.value.workspaces = {}
+    // Zeichenregen ist Standard: unbekannte Szenen fallen darauf zurück, die alte Standard-Szene „Stadt“ wird einmal umgestellt
+    const raw = stored && typeof stored === 'object' ? stored : {}
+    Object.assign(this.value, migrateScene(raw))
+    // die Umstellung gleich festhalten – sonst erst beim nächsten Speichern
+    if (raw.asciiDefault !== true && raw.scene === OLD_DEFAULT_SCENE) writeJsonAtomic(file, this.value)
   }
 
   get(): Settings {

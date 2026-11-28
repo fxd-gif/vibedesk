@@ -14,6 +14,7 @@ import { useLounge } from './loungeStore'
 import { useUi } from './uiStore'
 import { useWorkflow } from './workflowStore'
 import { doingOf } from './workflowReducer'
+import { DEFAULT_SCENE } from '../../../shared/sceneDefault'
 import { STATUS_TEXT } from '../windows/TerminalWindow'
 
 interface DiscordState {
@@ -53,7 +54,7 @@ export function collectVars(now = Date.now()): PresenceVars {
   const today = days[days.length - 1]
   const settings = useSettings.getState().s
   const focus = useFocus.getState().state
-  const scene = settings?.scene ?? 'city'
+  const scene = settings?.scene ?? DEFAULT_SCENE
   const statusKey: StatusIconKey | '' = focus.phase === 'work' ? 'focus' : focus.phase !== 'idle' ? 'break' : (wf?.status ?? '')
   const lounge = useLounge.getState()
   const todos = wf?.todos ?? []

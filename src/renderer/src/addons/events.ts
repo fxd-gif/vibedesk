@@ -1,6 +1,7 @@
 // Reine Übersetzung von App-Zuständen in Addon-Ereignisse (ohne Store-Abhängigkeiten, testbar).
 import type { HookEvent, InstalledAddon, SessionStatus } from '../../../shared/types'
 import { ADDON_SCHEME } from '../../../shared/addonFormat'
+import { DEFAULT_SCENE } from '../../../shared/sceneDefault'
 import type { Phase } from '../store/focusTimer'
 import type { AddonEvent } from './interpreter'
 
@@ -75,11 +76,11 @@ const ADDON_SCENE = `custom:${ADDON_SCHEME}://`
 
 export const addonSceneValue = (id: string, asset: string): string => `${ADDON_SCENE}${id}/${encodeURIComponent(asset)}`
 
-/** Szene aus einem gelöschten oder deaktivierten Addon → zurück auf die Stadt. */
+/** Szene aus einem gelöschten oder deaktivierten Addon → zurück auf den Standard (Zeichenregen). */
 export function sceneFallback(scene: string, installed: InstalledAddon[]): string | null {
   if (!scene.startsWith(ADDON_SCENE)) return null
   const id = scene.slice(ADDON_SCENE.length).split('/')[0]
-  return installed.some((a) => a.manifest.id === id && a.enabled) ? null : 'city'
+  return installed.some((a) => a.manifest.id === id && a.enabled) ? null : DEFAULT_SCENE
 }
 
 /**

@@ -2,14 +2,12 @@
 // Jede Session ist ein beschriftetes Licht gegenüber – Klick oder Enter holt sie nach vorn.
 import { useEffect, useRef, useState } from 'react'
 import { t } from '../../../shared/i18n'
-import { isLivingScene } from '../../../shared/living'
 import { lampStatusText as statusText } from '../ambience/lampText'
 import { nextLamp, slotPos } from '../ambience/lights'
-import { ASCII_SCENE } from '../ambience/sceneParams'
+import { useBackdrop } from '../ambience/backdrop'
 import { toggleOutlook, useLamps, useLights } from '../store/lightsStore'
 import { termWin } from '../store/sessionStore'
 import { focusTerminal } from '../store/terminals'
-import { useSettings } from '../store/settingsStore'
 import { useUi } from '../store/uiStore'
 import './outlook.css'
 
@@ -29,9 +27,8 @@ export function Outlook(): React.JSX.Element | null {
 function OutlookView(): React.JSX.Element {
   const lamps = useLamps()
   const selected = useLights((s) => s.selected)
-  const scene = useSettings((x) => x.s?.scene)
   // Zeichenregen und lebende Szenen haben keinen Regen-Shader – dort zeichnet der Ausblick die Fenster selbst
-  const ownPanes = scene === ASCII_SCENE || isLivingScene(scene)
+  const ownPanes = useBackdrop() !== 'rain'
   const list = useRef(lamps)
   list.current = lamps
   // „wartet · 3 min“ bleibt aktuell

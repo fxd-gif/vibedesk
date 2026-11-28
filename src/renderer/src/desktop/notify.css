@@ -98,6 +98,14 @@
 .start-list b { flex: 1; text-align: left; color: var(--text); font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .start-list span { font-family: var(--mono); font-size: 11.5px; color: var(--ink-3); }
 .start-actions { display: flex; justify-content: center; gap: 8px; }
+/* Eigenes Bild oder lebende Szene: Auf hellen oder bunten Fotos verschwimmt der leise Schriftzug.
+   Dort werden Schriftzug und Karte eine Glasplatte – der Regen des Schriftzugs fällt in ihrem oberen Rand. */
+.start.plate { padding-top: 14px; border-radius: var(--radius); background: var(--glass); backdrop-filter: var(--glass-blur); border: 1px solid var(--line-2); box-shadow: var(--shadow); }
+.start.plate .start-word { margin-bottom: -6px; }
+.start.plate .start-card { padding-top: 18px; background: none; backdrop-filter: none; border: 0; box-shadow: none; }
+/* Sparmodus: keine Live-Unschärfe über dem animierten Hintergrund, dafür deckender (wie .app.saver .gwin) */
+.app.saver .start-card, .app.saver .start.plate { backdrop-filter: none; background: rgba(var(--bg2-rgb), 0.94); }
+.app.saver .start.plate .start-card { background: none; }
 /* offenes Menü verdeckt sonst seinen eigenen Tooltip */
 .dock-btn[data-testid='dock-more'].active:hover::before, .dock-btn[data-testid='dock-notify'].active:hover::before { display: none; }
 

@@ -22,6 +22,7 @@ import { LIVING_PREFIX } from '../../../../shared/living'
 import { confirm, prompt } from '../../store/dialogStore'
 import { activeProjectId } from '../../store/activeProject'
 import { promptProject } from '../../store/sessionPrompt'
+import { DEFAULT_SCENE } from '../../../../shared/sceneDefault'
 import './ambience.css'
 
 const ENERGY_MODES = (): { id: EnergySaver; label: string }[] => [
@@ -135,7 +136,7 @@ function AtmosphereSide({ source }: { source: MusicSource }): React.JSX.Element 
                 onClick={() =>
                   set({
                     customScenes: s.customScenes.filter((x) => x !== url),
-                    scene: s.scene === 'custom:' + url ? 'city' : s.scene
+                    scene: s.scene === 'custom:' + url ? DEFAULT_SCENE : s.scene
                   })
                 }
               >

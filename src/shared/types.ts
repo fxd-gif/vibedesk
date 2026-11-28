@@ -218,6 +218,8 @@ export interface Settings {
   /** Lichter gegenüber: jede Session leuchtet als Fenster in der Szene (fehlt = an) */
   sessionLights?: boolean
   scene: string
+  /** Zeichenregen ist Standard – die einmalige Umstellung von der alten Standard-Szene „Stadt“ ist erledigt */
+  asciiDefault?: boolean
   customScenes: string[]
   visiblePanels: PanelId[]
   windowRects: Record<string, WindowRect>

@@ -144,7 +144,7 @@ export const TEMPLATES: Template[] = [
     build(b) {
       const an = iff(b, all(cmp(store('deep'), 'EQ', num(1))))
       b.seq(hotkey(b, 'D'), an)
-      b.link(an, 'yes', b.seq(keep(b, 'deep', num(0)), b.n('vd_focus', { fields: { CMD: 'stop' } }), fade(b, 'music', 50, 5), scene(b, 'city'), notice(b, 'Deep Work aus')))
+      b.link(an, 'yes', b.seq(keep(b, 'deep', num(0)), b.n('vd_focus', { fields: { CMD: 'stop' } }), fade(b, 'music', 50, 5), scene(b, 'ascii'), notice(b, 'Deep Work aus')))
       const par = b.n('vd_parallel')
       b.link(an, 'no', b.seq(keep(b, 'deep', num(1)), b.n('vd_focus', { fields: { CMD: 'start' } }), par))
       b.link(par, 'a', fade(b, 'rain', 70, 5))

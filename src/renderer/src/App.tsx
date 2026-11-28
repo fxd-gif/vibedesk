@@ -16,7 +16,7 @@ import './desktop/desktop.css'
 import './desktop/social.css'
 import './ascii/ascii.css'
 import { CharRainScene } from './ascii/CharRainScene'
-import { ASCII_SCENE } from './ambience/sceneParams'
+import { useBackdrop } from './ambience/backdrop'
 import { kindOf, restoreSessions, termWin, useSessions, wireSessions } from './store/sessionStore'
 import { useWorkflow, wireWorkflow } from './store/workflowStore'
 import { wireStats } from './store/statsStore'
@@ -310,23 +310,24 @@ export default function App(): React.JSX.Element {
 
   // Aufbau-Theme: Desktop (Dock) oder Studio (Seitenleiste + Statusleiste) – beide bekommen dieselben Gruppen
   const studio = settings?.layout === 'studio'
-  // lebende Szene (von Claude geschrieben) statt Regen – fehlt sie, bleibt der Regen
+  // lebende Szene (von Claude geschrieben) statt Regen – fehlt sie (oder ein eigenes Bild), läuft der Zeichenregen
   const livingScene = settings && isLivingScene(settings.scene) ? livingList.find((x) => x.id === livingId(settings.scene)) : undefined
+  const backdrop = useBackdrop()
   const Nav = studio ? Sidebar : Dock
 
   return (
     <div className={`app${zen ? ' zen' : ''}${saver ? ' saver' : ''}${outlook ? ' outlook' : ''}`} data-layout={studio ? 'studio' : 'desktop'}>
-      {settings && livingScene ? (
+      {settings && backdrop === 'living' && livingScene ? (
         <LivingSceneView scene={livingScene} />
-      ) : settings?.scene === ASCII_SCENE ? (
-        <CharRainScene intensity={settings.rainIntensity} />
-      ) : settings ? (
+      ) : settings && backdrop === 'rain' ? (
         <RainCanvas
-          scene={isLivingScene(settings.scene) ? 'city' : settings.scene}
+          scene={settings.scene}
           customImage={settings.scene.startsWith('custom:') ? settings.scene.slice(7) : undefined}
           intensity={settings.rainIntensity}
           blur={settings.blur}
         />
+      ) : settings && backdrop === 'ascii' ? (
+        <CharRainScene intensity={settings.rainIntensity} />
       ) : null}
       {settings?.daylight && !livingScene && <DaylightTint />}
       {/* Feste DOM-Reihenfolge: Umsortieren beim Fokussieren würde Klicks verschlucken; Ebenen nur per z-index */}

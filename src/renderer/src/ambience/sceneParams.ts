@@ -27,8 +27,14 @@ export interface SceneParams {
 /** Szene „Zeichenregen“: der Regen der Website aus Zeichen statt Regen-auf-Glas (ascii/CharRainScene.tsx) */
 export const ASCII_SCENE = 'ascii'
 
-/** label übersetzt sich beim Lesen (Getter) – die Liste selbst entsteht beim Import */
+/** label übersetzt sich beim Lesen (Getter) – die Liste selbst entsteht beim Import. Der Standard (Zeichenregen) steht vorn. */
 export const SCENES: { id: 'city' | 'forest' | 'tokyo' | typeof ASCII_SCENE; readonly label: string }[] = [
+  {
+    id: ASCII_SCENE,
+    get label() {
+      return t('Zeichenregen')
+    }
+  },
   {
     id: 'city',
     get label() {
@@ -45,12 +51,6 @@ export const SCENES: { id: 'city' | 'forest' | 'tokyo' | typeof ASCII_SCENE; rea
     id: 'tokyo',
     get label() {
       return t('Tokio-Gasse')
-    }
-  },
-  {
-    id: ASCII_SCENE,
-    get label() {
-      return t('Zeichenregen')
     }
   }
 ]

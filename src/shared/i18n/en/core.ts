@@ -384,7 +384,7 @@ const dict: Record<string, string> = {
   'Im Git-Fenster siehst du, was neu ist, und committest mit einem Klick.': 'The Git window shows what’s new, and you commit with one click.',
   'Git öffnen': 'Open Git',
   'Lust auf eine andere Aussicht?': 'Fancy a different view?',
-  'Tokyo-Gasse, Wald oder ein eigenes Bild – dazu Lofi oder Spotify.': 'Tokyo alley, forest or your own picture – with lofi or Spotify.',
+  'Stadt bei Nacht, Tokio-Gasse oder ein eigenes Bild – dazu Lofi oder Spotify.': 'City at night, Tokyo alley or your own picture – with lofi or Spotify.',
   'Atmosphäre öffnen': 'Open ambience',
   'Es gibt noch mehr': 'There’s more',
   'Handy-Begleiter, Discord, Addons und mehr schaltest du im Werkzeugkasten dazu.': 'Turn on the phone companion, Discord, addons and more in the toolbox.',

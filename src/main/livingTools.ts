@@ -5,6 +5,7 @@ import { LIVING_IMAGE_EXT, LIVING_MAX, LIVING_PREFIX, isLivingScene, livingId, u
 import { decodeShare, encodeShare, type SharedScene } from '../shared/shareCode'
 import { t } from '../shared/i18n'
 import type { DeskCommand } from '../shared/desk'
+import { DEFAULT_SCENE } from '../shared/sceneDefault'
 import type { LivingStore } from './livingScenes'
 
 export interface ToolResult {
@@ -84,7 +85,7 @@ export function createLivingTools(d: Deps) {
 
   function remove(id: unknown): boolean {
     if (!validLivingId(id) || !d.store.delete(id)) return false
-    if (d.scene() === LIVING_PREFIX + id) show('city')
+    if (d.scene() === LIVING_PREFIX + id) show(DEFAULT_SCENE)
     changed()
     return true
   }

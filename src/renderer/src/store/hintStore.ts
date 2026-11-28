@@ -50,7 +50,7 @@ export const HINTS: Hint[] = [
   {
     id: 'scene',
     title: () => t('Lust auf eine andere Aussicht?'),
-    body: () => t('Tokyo-Gasse, Wald oder ein eigenes Bild – dazu Lofi oder Spotify.'),
+    body: () => t('Stadt bei Nacht, Tokio-Gasse oder ein eigenes Bild – dazu Lofi oder Spotify.'),
     actions: () => [{ label: t('Atmosphäre öffnen'), primary: true, run: () => openPanel('ambience') }]
   },
   {
