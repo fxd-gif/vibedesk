@@ -273,8 +273,11 @@ export class HostConnection {
     this.events?.close()
   }
 
-  private send(f: Buffer): void {
-    if (!this.ended) this.sock.write(f)
+  /** false: Die Verbindung ist schon weg (auch wenn 'close' noch nicht kam) – dann lieber aufheben und nachreichen */
+  private send(f: Buffer): boolean {
+    if (this.ended || this.sock.destroyed || !this.sock.writable) return false
+    this.sock.write(f)
+    return true
   }
 
   private request(type: number, body: Record<string, unknown>, cb: (type: number, v: Record<string, unknown>) => void): void {
@@ -295,14 +298,14 @@ export class HostConnection {
     )
   }
 
-  write(id: number, data: string): void {
+  write(id: number, data: string): boolean {
     const n = Buffer.byteLength(data)
     const f = Buffer.allocUnsafe(9 + n)
     f.writeUInt32LE(5 + n, 0)
     f[4] = WRITE
     f.writeUInt32LE(id, 5)
     f.write(data, 9, 'utf8')
-    this.send(f)
+    return this.send(f)
   }
 
   resize(id: number, cols: number, rows: number): void {
@@ -381,11 +384,7 @@ export class HostPty implements PtyLike {
     if (this.ended) return
     if (this.fallback) return this.fallback.write(d)
     const conn = this.host.connection
-    if (this.id === null || !conn) {
-      this.pending.push(d)
-      return
-    }
-    conn.write(this.id, d)
+    if (this.id === null || !conn?.write(this.id, d)) this.pending.push(d)
   }
 
   resize(cols: number, rows: number): void {
@@ -423,7 +422,7 @@ export class HostPty implements PtyLike {
   flush(): void {
     const conn = this.host.connection
     if (this.id === null || !conn) return
-    for (const d of this.pending.splice(0)) conn.write(this.id, d)
+    while (this.pending.length && conn.write(this.id, this.pending[0])) this.pending.shift()
   }
 
   /** Der Host kann die Session nicht starten: wie bisher mit node-pty */
