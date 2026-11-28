@@ -4,6 +4,7 @@ import fs from 'fs'
 import path from 'path'
 import { APP_HINT_MAX, APP_MAX, APP_NAME_MAX, APP_STORE_MAX, appSize, appSlug, checkAppInput, cleanAppText, validAppId, type AppStatus, type DeskApp } from '../shared/apps'
 import { readJson, writeJsonAtomic } from './jsonFile'
+import { getLang } from '../shared/i18n'
 
 /** Kein Netz, keine fremden Skripte, keine Inline-Skripte: nur Laufzeit und App-Dateien aus demselben Ordner */
 export const APP_CSP = "default-src 'none'; script-src vibedesk-scene:; style-src vibedesk-scene: 'unsafe-inline'; img-src vibedesk-scene: data: blob:; font-src data:; form-action 'none'; base-uri 'none'"
@@ -211,7 +212,8 @@ const escAttr = (s: string): string => s.replace(/&/g, '&amp;').replace(/</g, '&
 export function appIndex(name: string, html: string): string {
   return [
     '<!doctype html>',
-    '<html lang="de"><head><meta charset="utf-8">',
+    // Sprache der App: die Laufzeit (vd.fmt.ago, Fehlertexte) richtet sich danach
+    `<html lang="${getLang()}"><head><meta charset="utf-8">`,
     `<title>${escAttr(name)}</title>`,
     '<link rel="stylesheet" href="runtime.css" crossorigin="anonymous"><link rel="stylesheet" href="app.css" crossorigin="anonymous">',
     // crossorigin: Im Sandbox-iframe gilt alles als fremd – ohne CORS meldet onerror nur „Script error.“

@@ -14,6 +14,10 @@
     }
   }
 
+  // Sprache der App (VibeDesk schreibt sie in <html lang>) – für die wenigen Texte, die der User sieht
+  const en = document.documentElement.lang === 'en'
+  const tr = (de, english) => (en ? english : de)
+
   const post = (msg) => {
     try {
       parent.postMessage(Object.assign({ vdApp: true }, msg), '*')
@@ -26,7 +30,7 @@
   let failed = false
   const fail = (err, where) => {
     const msg = err && err.message ? err.message : String(err)
-    const line = err && err.lineno ? ` (Zeile ${err.lineno})` : ''
+    const line = err && err.lineno ? ` (${tr('Zeile', 'line')} ${err.lineno})` : ''
     const text = `${where ? where + ': ' : ''}${msg}${line}`
     failed = true
     post({ type: 'status', ok: false, error: text.slice(0, 600) })
@@ -50,7 +54,7 @@
       const p = pending.get(m.req)
       if (!p) return
       pending.delete(m.req)
-      m.ok ? p.resolve(m.value) : p.reject(new Error(m.error || 'Fehler'))
+      m.ok ? p.resolve(m.value) : p.reject(new Error(m.error || tr('Fehler', 'Error')))
     } else if (m.type === 'push') {
       const list = watchers.get(m.what)
       if (list) for (const fn of [...list]) {
@@ -70,7 +74,7 @@
       setTimeout(() => {
         if (pending.has(req)) {
           pending.delete(req)
-          reject(new Error(`VibeDesk antwortet nicht (${op})`))
+          reject(new Error(`${tr('VibeDesk antwortet nicht', 'VibeDesk is not responding')} (${op})`))
         }
       }, 10000)
     })
@@ -104,7 +108,7 @@
   }
   function mount(target, ...kids) {
     const el = typeof target === 'string' ? document.querySelector(target) : target
-    if (!el) throw new Error(`vd.mount: ${target} nicht gefunden`)
+    if (!el) throw new Error(`vd.mount: ${target} ${tr('nicht gefunden', 'not found')}`)
     el.replaceChildren()
     append(el, kids)
     return el
@@ -119,10 +123,11 @@
     ago: (ts) => {
       if (!ts) return ''
       const s = Math.max(0, Math.round((Date.now() - ts) / 1000))
-      if (s < 60) return 'gerade eben'
-      if (s < 3600) return `vor ${Math.round(s / 60)} min`
-      if (s < 86400) return `vor ${Math.round(s / 3600)} Std.`
-      return `vor ${Math.round(s / 86400)} Tagen`
+      if (s < 60) return tr('gerade eben', 'just now')
+      if (s < 3600) return tr(`vor ${Math.round(s / 60)} min`, `${Math.round(s / 60)} min ago`)
+      if (s < 86400) return tr(`vor ${Math.round(s / 3600)} Std.`, `${Math.round(s / 3600)} h ago`)
+      const d = Math.round(s / 86400)
+      return tr(`vor ${d} ${d === 1 ? 'Tag' : 'Tagen'}`, `${d} ${d === 1 ? 'day' : 'days'} ago`)
     }
   }
 
