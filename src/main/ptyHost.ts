@@ -3,6 +3,7 @@
 // erfüllt PtyLike wie node-pty. Startet der Host nicht oder bricht die Verbindung weg, starten neue Sessions wie
 // bisher mit node-pty: Eine Session darf daran nie scheitern.
 import { spawn as spawnProcess } from 'child_process'
+import { randomBytes } from 'crypto'
 import fs from 'fs'
 import net from 'net'
 import path from 'path'
@@ -147,6 +148,8 @@ export interface PortInfo {
   port: number
   token: string
   pid: number
+  /** Kennung aus --launch: welcher Start diese Datei geschrieben hat */
+  launch?: string
 }
 
 /** Port-Datei des Hosts lesen (Port, Token, PID) – null, wenn sie fehlt oder unsinnig ist */
@@ -155,7 +158,7 @@ export function readPortFile(file: string): PortInfo | null {
     const v = JSON.parse(fs.readFileSync(file, 'utf8'))
     if (!Number.isInteger(v?.port) || v.port <= 0 || v.port > 65535 || !Number.isInteger(v.pid) || v.pid <= 0) return null
     if (typeof v.token !== 'string' || !/^[0-9a-f]{16,128}$/.test(v.token)) return null
-    return { port: v.port, token: v.token, pid: v.pid }
+    return { port: v.port, token: v.token, pid: v.pid, ...(typeof v.launch === 'string' && v.launch ? { launch: v.launch } : {}) }
   } catch {
     return null
   }
@@ -545,29 +548,24 @@ async function findOrStart(o: PtyHostOptions): Promise<HostConnection | null> {
   const exe = installBridge(o.source, o.binDir, PTYD_FILE)
   const env: Record<string, string> = { ...(process.env as Record<string, string>) }
   delete env.ELECTRON_RUN_AS_NODE
-  const args = ['serve', '--port-file', o.portFile, ...(o.logFile ? ['--log', o.logFile] : [])]
+  // --detach: Der Host startet sich selbst noch einmal ohne geerbte Handles und endet gleich (Node gäbe ihm alle
+  // vererbbaren Handles der App mit – nach einem Absturz hielte er sonst z. B. die Sperre gegen eine zweite Instanz).
+  // Seinen Nachfolger erkennen wir an der Kennung in der Port-Datei.
+  const launch = randomBytes(8).toString('hex')
+  const args = ['serve', '--port-file', o.portFile, '--launch', launch, '--detach', ...(o.logFile ? ['--log', o.logFile] : [])]
   const child = spawnProcess(exe, args, { detached: true, stdio: 'ignore', windowsHide: true, cwd: o.binDir, env })
   child.unref()
-  let exited = false
-  child.once('exit', () => (exited = true))
-  child.once('error', () => (exited = true))
+  let failed = false
+  child.once('exit', (code) => (failed ||= code !== 0))
+  child.once('error', () => (failed = true))
   const until = Date.now() + (o.startTimeoutMs ?? 4000)
-  while (Date.now() < until && !exited) {
+  while (Date.now() < until && !failed) {
     const info = readPortFile(o.portFile)
-    if (info && info.pid === child.pid) return HostConnection.connect(info, o.client)
+    if (info?.launch === launch) return HostConnection.connect(info, o.client)
     await new Promise((r) => setTimeout(r, 15))
   }
-  // ein Host, der nicht in die Gänge kommt, soll nicht herumliegen
-  if (!exited && child.pid) pidKill(child.pid)
-  throw new Error(exited ? 'Terminal-Host ist gleich wieder beendet' : 'Terminal-Host meldet sich nicht')
-}
-
-function pidKill(pid: number): void {
-  try {
-    process.kill(pid)
-  } catch {
-    /* schon weg */
-  }
+  // kommt er doch noch hoch, beendet er sich ohne Client nach kurzer Zeit selbst
+  throw new Error(failed ? 'Terminal-Host startet nicht' : 'Terminal-Host meldet sich nicht')
 }
 
 export class PtyHost {

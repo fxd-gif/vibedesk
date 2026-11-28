@@ -51,18 +51,7 @@ impl Host {
     }
 
     fn connect_with(&self, token: &str) -> Option<Conn> {
-        let port = self.info().unwrap()["port"].as_u64().unwrap() as u16;
-        let s = TcpStream::connect(("127.0.0.1", port)).unwrap();
-        s.set_read_timeout(Some(Duration::from_secs(10))).unwrap();
-        let mut c = Conn { w: s.try_clone().unwrap(), r: BufReader::new(s), out: Default::default(), exits: Default::default() };
-        c.send_json(0x01, json!({ "token": token, "protocol": 1, "client": "test" }));
-        match c.frame() {
-            Some((0x81, p)) => {
-                assert_eq!(serde_json::from_slice::<Value>(&p).unwrap()["protocol"], 1);
-                Some(c)
-            }
-            _ => None,
-        }
+        connect(self.info().unwrap()["port"].as_u64().unwrap() as u16, token)
     }
 
     /// Wartet, bis der Host-Prozess beendet ist
@@ -75,6 +64,22 @@ impl Host {
             std::thread::sleep(Duration::from_millis(20));
         }
         false
+    }
+}
+
+fn connect(port: u16, token: &str) -> Option<Conn> {
+    {
+        let s = TcpStream::connect(("127.0.0.1", port)).unwrap();
+        s.set_read_timeout(Some(Duration::from_secs(10))).unwrap();
+        let mut c = Conn { w: s.try_clone().unwrap(), r: BufReader::new(s), out: Default::default(), exits: Default::default() };
+        c.send_json(0x01, json!({ "token": token, "protocol": 1, "client": "test" }));
+        match c.frame() {
+            Some((0x81, p)) => {
+                assert_eq!(serde_json::from_slice::<Value>(&p).unwrap()["protocol"], 1);
+                Some(c)
+            }
+            _ => None,
+        }
     }
 }
 
@@ -407,3 +412,44 @@ fn kill_beendet_auch_kindprozesse_an_der_konsole() {
     }
 }
 
+
+#[test]
+fn detach_startet_den_host_ohne_geerbte_handles_neu() {
+    let dir = std::env::temp_dir().join(format!("vd-ptyd-test-{}-{}", std::process::id(), rand_id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let port_file = dir.join("ptyd.json");
+    let mut first = Command::new(env!("CARGO_BIN_EXE_vibedesk-ptyd"))
+        .args(["serve", "--port-file", port_file.to_str().unwrap(), "--launch", "probe-42", "--detach"])
+        .creation_flags(DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .unwrap();
+    // die erste Stufe endet sofort, der eigentliche Host meldet sich mit der Kennung
+    assert!(first.wait().unwrap().success());
+    let t0 = Instant::now();
+    let info = loop {
+        if let Some(v) = std::fs::read_to_string(&port_file).ok().and_then(|s| serde_json::from_str::<Value>(&s).ok()) {
+            if v["launch"] == "probe-42" {
+                break v;
+            }
+        }
+        assert!(t0.elapsed() < Duration::from_secs(10), "Port-Datei erscheint nicht");
+        std::thread::sleep(Duration::from_millis(10));
+    };
+    assert_ne!(info["pid"].as_u64(), Some(u64::from(first.id())));
+    let mut c = connect(info["port"].as_u64().unwrap() as u16, info["token"].as_str().unwrap()).expect("HELLO_OK");
+    c.send(0x09, &[]);
+    while let Some((k, _)) = c.frame() {
+        if k == 0x89 {
+            break;
+        }
+    }
+    let t1 = Instant::now();
+    while port_file.exists() {
+        assert!(t1.elapsed() < Duration::from_secs(5), "Host endet nicht");
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}

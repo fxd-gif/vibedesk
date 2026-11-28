@@ -65,6 +65,10 @@ const WAIT_OBJECT_0: u32 = 0;
 const PROCESS_TERMINATE: u32 = 0x0001;
 const CTRL_C_EVENT: u32 = 0;
 const CTRL_BREAK_EVENT: u32 = 1;
+const DETACHED_PROCESS: u32 = 0x0000_0008;
+const CREATE_NEW_PROCESS_GROUP: u32 = 0x0000_0200;
+const CREATE_BREAKAWAY_FROM_JOB: u32 = 0x0100_0000;
+const ERROR_ACCESS_DENIED: i32 = 5;
 /// Puffer der Ausgabe-Pipe – größer als der Standard, damit conhost bei viel Ausgabe seltener wartet
 const OUTPUT_PIPE: u32 = 128 * 1024;
 
@@ -291,6 +295,62 @@ fn terminate(pid: u32) {
     }
 }
 
+/// Startet dieses Programm noch einmal mit `args`: ohne geerbte Handles, ohne Konsole und – wenn der Job es erlaubt –
+/// außerhalb eines Jobs der App. Node vererbt einem Kindprozess alle vererbbaren Handles der App; ein langlebiger
+/// Host hielte sie fest. Liefert die PID.
+pub fn relaunch_detached(args: &[String]) -> io::Result<u32> {
+    let exe = std::env::current_exe()?.to_string_lossy().into_owned();
+    let command_line = std::iter::once(exe.as_str()).chain(args.iter().map(String::as_str)).map(quote_arg).collect::<Vec<_>>().join(" ");
+    let application = wide(&exe);
+    let mut last = io::Error::from_raw_os_error(ERROR_ACCESS_DENIED);
+    for flags in [DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP | CREATE_BREAKAWAY_FROM_JOB, DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP] {
+        let mut cmd = wide(&command_line);
+        let mut si: STARTUPINFOW = unsafe { zeroed() };
+        si.cb = size_of::<STARTUPINFOW>() as u32;
+        let mut pi: PROCESS_INFORMATION = unsafe { zeroed() };
+        if unsafe { CreateProcessW(application.as_ptr(), cmd.as_mut_ptr(), null(), null(), 0, flags, null(), null(), &si, &mut pi) } != 0 {
+            unsafe {
+                CloseHandle(pi.thread);
+                CloseHandle(pi.process);
+            }
+            return Ok(pi.pid);
+        }
+        last = io::Error::last_os_error();
+        // ohne Ausbruch aus dem Job nur, wenn der Job ihn verbietet
+        if last.raw_os_error() != Some(ERROR_ACCESS_DENIED) {
+            break;
+        }
+    }
+    Err(last)
+}
+
+/// Ein Argument für die Befehlszeile, wie CommandLineToArgvW es zurückliest
+fn quote_arg(a: &str) -> String {
+    if !a.is_empty() && !a.contains([' ', '\t', '"']) {
+        return a.to_string();
+    }
+    let mut out = String::from('"');
+    let mut backslashes = 0;
+    for c in a.chars() {
+        match c {
+            '\\' => backslashes += 1,
+            '"' => {
+                out.extend(std::iter::repeat_n('\\', backslashes * 2 + 1));
+                out.push('"');
+                backslashes = 0;
+            }
+            _ => {
+                out.extend(std::iter::repeat_n('\\', backslashes));
+                out.push(c);
+                backslashes = 0;
+            }
+        }
+    }
+    out.extend(std::iter::repeat_n('\\', backslashes * 2));
+    out.push('"');
+    out
+}
+
 fn pipe(size: u32) -> io::Result<(OwnedHandle, OwnedHandle)> {
     let (mut r, mut w): (HANDLE, HANDLE) = (null_mut(), null_mut());
     if unsafe { CreatePipe(&mut r, &mut w, null(), size) } == 0 {
@@ -348,5 +408,14 @@ mod tests {
         let env = [("Path", "a"), ("ComSpec", "c"), ("PATH", "b"), ("bad=name", "x"), ("=C:", "C:\\")].map(|(k, v)| (k.to_string(), v.to_string()));
         assert_eq!(text(&env_block(&env)), "=C:=C:\\|ComSpec=c|PATH=b||");
         assert_eq!(text(&env_block(&[])), "||");
+    }
+
+    #[test]
+    fn argumente_fuer_die_befehlszeile() {
+        assert_eq!(quote_arg("serve"), "serve");
+        assert_eq!(quote_arg(r"C:\Users\Mein Name\ptyd.json"), r#""C:\Users\Mein Name\ptyd.json""#);
+        assert_eq!(quote_arg(""), r#""""#);
+        assert_eq!(quote_arg(r#"a"b"#), r#""a\"b""#);
+        assert_eq!(quote_arg(r"ende mit\"), r#""ende mit\\""#);
     }
 }

@@ -5,8 +5,11 @@
 //! Electron: Die neue App findet den Host über die Port-Datei, hängt sich wieder an die Sessions und bekommt die
 //! letzte Ausgabe aus dem Ringpuffer. Ob der Host beim normalen Beenden von VibeDesk mit endet, entscheidet die App.
 //!
-//! Aufruf: vibedesk-ptyd serve --port-file <datei> [--log <datei>] [--idle-ms <ms>]
+//! Aufruf: vibedesk-ptyd serve --port-file <datei> [--log <datei>] [--idle-ms <ms>] [--launch <kennung>] [--detach]
 //!         vibedesk-ptyd --version
+//!
+//! `--detach`: sich selbst ohne geerbte Handles neu starten und gleich enden (so startet VibeDesk den Host).
+//! `--launch`: Kennung, die in die Port-Datei kommt – daran erkennt die App ihren gerade gestarteten Host.
 
 mod proto;
 mod ring;
@@ -57,6 +60,20 @@ fn serve(args: &[String]) {
         eprintln!("vibedesk-ptyd serve: --port-file fehlt");
         std::process::exit(2)
     };
+    // Erste Stufe: Node gibt einem Kindprozess alle vererbbaren Handles der App mit. Ein Host, der die App überlebt,
+    // hielte sie fest – etwa die Sperre gegen eine zweite Instanz: Nach einem Absturz startete VibeDesk dann nicht mehr.
+    if args.iter().any(|a| a == "--detach") {
+        let rest: Vec<String> = args.iter().filter(|a| *a != "--detach").cloned().collect();
+        let mut full = vec!["serve".to_string()];
+        full.extend(rest);
+        std::process::exit(match conpty::relaunch_detached(&full) {
+            Ok(_) => 0,
+            Err(e) => {
+                eprintln!("vibedesk-ptyd: Neustart ohne Handles scheitert: {e}");
+                1
+            }
+        })
+    }
     if let Some(path) = arg(args, "--log") {
         if std::fs::metadata(path).is_ok_and(|m| m.len() > LOG_MAX) {
             let _ = std::fs::remove_file(path);
@@ -65,7 +82,8 @@ fn serve(args: &[String]) {
     }
     let idle = arg(args, "--idle-ms").and_then(|v| v.parse().ok()).unwrap_or(DEFAULT_IDLE_MS);
     conpty::setup_ctrl_handling();
-    let cfg = host::Config { port_file: port_file.into(), idle: std::time::Duration::from_millis(idle), token: token() };
+    let launch = arg(args, "--launch").unwrap_or("").to_string();
+    let cfg = host::Config { port_file: port_file.into(), idle: std::time::Duration::from_millis(idle), token: token(), launch };
     if let Err(e) = host::run(cfg) {
         log(&format!("Start fehlgeschlagen: {e}"));
         std::process::exit(1)

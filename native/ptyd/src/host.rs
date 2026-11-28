@@ -38,6 +38,8 @@ pub struct Config {
     pub port_file: PathBuf,
     pub idle: Duration,
     pub token: String,
+    /// Kennung aus `--launch`: Daran erkennt die App den Host, den sie gerade gestartet hat
+    pub launch: String,
 }
 
 struct Host {
@@ -113,7 +115,7 @@ pub fn run(cfg: Config) -> io::Result<()> {
 
 /// Port-Datei: Port, Token und PID – darüber findet eine neu gestartete App den Host wieder
 fn write_port_file(cfg: &Config, port: u16) -> io::Result<()> {
-    let body = json!({ "port": port, "token": cfg.token, "pid": std::process::id(), "version": env!("CARGO_PKG_VERSION"), "protocol": proto::PROTOCOL });
+    let body = json!({ "port": port, "token": cfg.token, "pid": std::process::id(), "version": env!("CARGO_PKG_VERSION"), "protocol": proto::PROTOCOL, "launch": cfg.launch });
     let tmp = cfg.port_file.with_extension(format!("tmp-{}", std::process::id()));
     std::fs::write(&tmp, body.to_string())?;
     std::fs::rename(&tmp, &cfg.port_file)
