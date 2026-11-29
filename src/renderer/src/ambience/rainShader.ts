@@ -79,15 +79,19 @@ vec4 runningDrops(vec2 p, float t, float scale, float aspect) {
   vec2 st = p * grid;
   float col = floor(st.x);
   float colN = h11(col * 13.17 + scale * 7.0);
-  st.y -= t * (0.18 + colN * 0.12);          // Gitter wandert nach unten
+  float speed = 0.18 + colN * 0.12;
+  st.y -= t * speed;                          // Gitter wandert nach unten
   st.y += colN * 3.0;
   vec2 id = floor(st);
   vec3 n = h31(id.x * 35.2 + id.y * 2376.1 + scale * 13.0);
   vec2 gv = fract(st) - 0.5;
 
-  // Stick-Slip: der Tropfen hängt kurz und rutscht dann
-  float ti = fract(t * 0.35 + n.z) * 6.2831;
-  float y = -sin(ti + sin(ti + sin(ti) * 0.5)) * 0.34;
+  // Haften und Rutschen: Der Tropfen läuft gegen das wandernde Gitter an und steht so auf der Scheibe
+  // fast still (kriecht mit 10 % weiter), dann rutscht er kurz und weich ab. Stetig bei ph = 0, hold, 1.
+  float ph = fract(t * 0.35 + n.z);
+  float hold = 0.72 + n.y * 0.12;              // Anteil der Zeit, in der er haftet
+  float span = 0.9 * speed * hold / 0.35;      // so weit läuft er in der Haftzeit gegen das Gitter
+  float y = ph < hold ? span * (0.5 - ph / hold) : span * (smoothstep(hold, 1.0, ph) - 0.5);
   float x = (n.x - 0.5) * 0.3 + sin(p.y * 22.0 + n.y * 6.0) * 0.06;
   // Abstand in isotropen Einheiten
   vec2 du = vec2((gv.x - x) / grid.x, (gv.y - y) / grid.y);
