@@ -170,6 +170,7 @@ const dict: Record<string, string> = {
   'Privat': 'Private',
   'Vibecodet an einem Projekt': 'Vibecoding on a project',
   'VibeDesk holen (kostenlos)': 'Get VibeDesk (free)',
+  'Auf GitHub ansehen': 'View on GitHub',
   '{n} Session': '{n} session',
   'einem geheimen Projekt': 'a secret project',
   'Live': 'Live',

@@ -321,6 +321,7 @@ export function DiscordWindow(): React.JSX.Element | null {
         <section>
           <h4>{t('Buttons (max. 2)')}</h4>
           <Toggle label={t('Knopf „VibeDesk holen“ zeigen (an erster Stelle)')} on={cfg.promoButton !== false} onChange={(v) => set({ promoButton: v })} testid="dc-promo" />
+          {cfg.promoButton !== false && !cfg.buttons.some((b) => b.label.trim() && b.url.trim()) && <div className="dim tiny">{t('Ohne eigenen Knopf steht auf Platz 2 „Auf GitHub ansehen“.')}</div>}
           {buttons.map((b, i) => (
             <div key={i} className="row">
               <input

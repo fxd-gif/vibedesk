@@ -81,6 +81,14 @@ export const PROMO_BUTTON: PresenceButton = {
   url: 'https://fxd-gif.github.io/vibedesk/'
 }
 
+/** Füllt den zweiten Platz, solange kein eigener Knopf gesetzt ist – Sterne auf GitHub bringen VibeDesk in Listen und die GitHub-Suche */
+export const GITHUB_BUTTON: PresenceButton = {
+  get label() {
+    return t('Auf GitHub ansehen')
+  },
+  url: 'https://github.com/fxd-gif/vibedesk'
+}
+
 export const DEFAULT_CLIENT_ID = '1322704722276257822'
 /** Öffentlich gehostetes App-Icon – Fallback, wenn kein eigenes großes Bild gesetzt ist */
 export const DEFAULT_LARGE_IMAGE = 'https://raw.githubusercontent.com/fxd-gif/vibedesk/main/resources/icon.png'
@@ -338,8 +346,10 @@ export function renderPresence(cfg: PresenceConfig, vars: PresenceVars, now = Da
   const own = cfg.buttons
     .filter((b) => b.label.trim() && /^https?:\/\/\S+$/.test(b.url.trim()))
     .map((b) => ({ label: b.label.trim().slice(0, 32), url: b.url.trim() }))
-  // Werbeknopf steht vorn, eigene Knöpfe füllen den zweiten Platz (ein eigener mit derselben Adresse fällt weg)
-  const buttons = (cfg.promoButton !== false ? [{ ...PROMO_BUTTON }, ...own.filter((b) => b.url !== PROMO_BUTTON.url)] : own).slice(0, 2)
+  // Werbeknopf steht vorn, eigene Knöpfe füllen den zweiten Platz (ein eigener mit derselben Adresse fällt weg).
+  // Ohne eigenen Knopf steht dort „Auf GitHub ansehen“.
+  const rest = own.filter((b) => b.url !== PROMO_BUTTON.url)
+  const buttons = (cfg.promoButton !== false ? [{ ...PROMO_BUTTON }, ...(rest.length ? rest : [{ ...GITHUB_BUTTON }])] : own).slice(0, 2)
   if (buttons.length) a.buttons = buttons
 
   // Party-Größe hängt Discord hinter Zeile 2 an – ohne Zeile 2 zeigt es nichts

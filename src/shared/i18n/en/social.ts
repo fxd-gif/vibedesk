@@ -105,6 +105,7 @@ const dict: Record<string, string> = {
   'Diese App hat noch keine hochgeladenen Bilder – nutze eine Bild-URL oder lade sie im Developer Portal unter „Rich Presence → Art Assets“ hoch.': 'This app has no uploaded images yet – use an image URL or upload them in the Developer Portal under “Rich Presence → Art Assets”.',
   'Buttons (max. 2)': 'Buttons (max. 2)',
   'Knopf „VibeDesk holen“ zeigen (an erster Stelle)': 'Show the “Get VibeDesk” button (first slot)',
+  'Ohne eigenen Knopf steht auf Platz 2 „Auf GitHub ansehen“.': 'Without a button of your own, slot 2 shows “View on GitHub”.',
   'Beschriftung': 'Label',
   'Hinweis: Eigene Buttons sieht man bei dir selbst nicht, nur andere sehen sie.': "Note: you won't see your own buttons – only others can see them.",
   'Zeit': 'Time',

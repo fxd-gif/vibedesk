@@ -590,10 +590,13 @@ app.whenReady().then(async () => {
   app.on('will-quit', () => quick.dispose())
 
   let discordStatus: DiscordStatus = { state: 'off' }
-  const discord = new DiscordRpc((st) => {
-    discordStatus = st
-    send('discord:status', st)
-  })
+  const discord = new DiscordRpc(
+    (st) => {
+      discordStatus = st
+      send('discord:status', st)
+    },
+    { log: (msg) => logError('Discord', msg) }
+  )
   ipcMain.on('discord:configure', (_e, enabled: boolean, clientId: string) => discord.configure(enabled, clientId))
   ipcMain.on('discord:setActivity', (_e, a) => discord.setActivity(a))
   ipcMain.handle('discord:status', () => discordStatus)
