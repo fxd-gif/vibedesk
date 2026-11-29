@@ -754,6 +754,10 @@ html[data-typing] .dock:not(:hover) { opacity: .28; }
 /* Zeichenregen: unter dem Dock nur Nacht mit feinen Zeichen – statt Live-Unschärfe (bei jedem Regenbild neu) der
    Hauch Hintergrundfarbe, der von ihr bei 90 % deckendem Glas übrig bleibt (wie .start-card in notify.css) */
 .app.bd-ascii .dock { backdrop-filter: none; background: linear-gradient(rgba(var(--bg2-rgb), 0.9), rgba(var(--bg2-rgb), 0.9)), rgb(var(--bg-rgb)); }
+/* Dasselbe für die Glas-Fenster: Sie liegen im Normalbetrieb über dem Zeichenregen und rechneten ihre Live-Unschärfe
+   bei jedem Regenbild neu. Im Sparmodus gilt weiter das deckende Glas von oben (daher :not(.saver)). */
+.app.bd-ascii:not(.saver) .gwin { backdrop-filter: none; background: linear-gradient(var(--glass), var(--glass)), rgb(var(--bg-rgb)); }
+.app.bd-ascii:not(.saver) .gwin.solid { background: linear-gradient(var(--glass-strong), var(--glass-strong)), rgb(var(--bg-rgb)); }
 
 /* ---------- Werkzeug-Fenster (von Claude gebaut, im Sandbox-iframe) ---------- */
 /* .gwin-body ist kein Flex-Container – ohne volle Höhe bliebe das iframe bei seinen 150 px Standardhöhe */
