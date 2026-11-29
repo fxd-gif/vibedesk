@@ -39,8 +39,11 @@ const PER = 64
 export interface GridOptions {
   /** höchstens so viele Gerätepixel je CSS-Pixel (Standard 2) */
   maxDpr?: number
-  /** nach dem Nachladen der Schrift neu malen (Standbilder) */
+  /** nach dem Nachladen der Schrift oder einem verlorenen Grafikkontext neu malen (Standbilder) */
   repaint?: () => void
+  /** Die Fläche hat in Gerätepixeln eine andere Größe, als resize() angenommen hat (das genaue Maß kommt per
+   *  ResizeObserver nach, Monitor mit anderer Pixeldichte): neu aufbauen. Ohne diesen Haken: resize() und repaint(). */
+  resized?: () => void
 }
 
 export interface Grid {
@@ -79,6 +82,25 @@ export interface Grid {
   px(x: number): number
   py(y: number): number
   dispose(): void
+}
+
+/** breit gesetzte Zeichen (CJK, Emoji): Sie passen nicht in eine Zelle und werden zu einem ruhigen · */
+const WIDE =
+  /[\u1100-\u115f\u2e80-\u303e\u3041-\u33ff\u3400-\u4dbf\u4e00-\u9fff\ua000-\ua4cf\uac00-\ud7a3\uf900-\ufaff\ufe30-\ufe4f\uff00-\uff60\uffe0-\uffe6\ufe0f\u{1f000}-\u{1faff}\u{20000}-\u{3fffd}]|\p{Emoji_Presentation}/u
+/** Zerlegung in Zeichen, wie man sie sieht (Emoji-Folgen, Akzente); ohne Intl.Segmenter nach Codepunkten */
+let graphemes: { segment(s: string): Iterable<{ segment: string }> } | null | undefined
+
+/** Text → Zellen: ein Eintrag je sichtbarem Zeichen, nie ein halbes Surrogatpaar. Breite Zeichen werden zu ·,
+ *  Umlaute, Rahmenzeichen, · : ¦ |, ● und … bleiben, wie sie sind. */
+export function cells(s: string): string[] {
+  // schneller Weg für reines ASCII (Status, Regen, die meisten Projektnamen)
+  if (/^[\x20-\x7e]*$/.test(s)) return s.split('')
+  if (graphemes === undefined) {
+    const I = Intl as unknown as { Segmenter?: new (l?: string, o?: { granularity: 'grapheme' }) => NonNullable<typeof graphemes> }
+    graphemes = I.Segmenter ? new I.Segmenter(undefined, { granularity: 'grapheme' }) : null
+  }
+  const out = graphemes ? Array.from(graphemes.segment(s), (x) => x.segment) : Array.from(s)
+  return out.map((c) => (WIDE.test(c) ? '·' : c))
 }
 
 const live = new Set<Grid>()
@@ -284,18 +306,42 @@ export function makeGrid(canvas: HTMLCanvasElement, sizeFor: (w: number, h: numb
     return s
   }
 
-  function resize(): Grid {
+  /** Größe der Fläche in CSS-Pixeln, mit Nachkommastellen und ohne Transformationen */
+  function cssSize(): { width: number; height: number } {
     // Layout-Maß statt getBoundingClientRect: das enthält Transformationen – mitten im Einblenden der Startkarte
-    // (scale .98) bekam der Schriftzug sonst ein zu kleines Canvas, gestreckt und unscharf, je nach Zeitpunkt
-    const b = surface.getBoundingClientRect()
-    const r = { width: surface.clientWidth || b.width, height: surface.clientHeight || b.height }
+    // (scale .98) bekam der Schriftzug sonst ein zu kleines Canvas, gestreckt und unscharf, je nach Zeitpunkt.
+    // Die berechnete Breite statt clientWidth: clientWidth ist gerundet, bei Pixeldichte 1,25 sind 1032 Gerätepixel
+    // aber 825,6 CSS-Pixel – gerundet 826, mal 1,25 macht 1033, und das Bild wird um einen Pixel gestaucht.
+    const cs = getComputedStyle(surface)
+    let width = parseFloat(cs.width)
+    let height = parseFloat(cs.height)
+    if (!(width > 0) || !(height > 0)) {
+      const b = surface.getBoundingClientRect()
+      width = surface.clientWidth || b.width
+      height = surface.clientHeight || b.height
+    }
+    return { width, height }
+  }
+
+  /** Bildgröße in Gerätepixeln: genau aus dem ResizeObserver, solange dessen Maß zur jetzigen Größe passt */
+  function deviceSize(r: { width: number; height: number }, dpr: number): { W: number; H: number } {
+    const sys = window.devicePixelRatio || 1
+    const exact = box !== null && Math.abs(box.cssW - r.width) < 0.05 && Math.abs(box.cssH - r.height) < 0.05
+    const w = exact ? (box!.w * dpr) / sys : r.width * dpr
+    const h = exact ? (box!.h * dpr) / sys : r.height * dpr
+    return { W: Math.max(1, Math.round(w)), H: Math.max(1, Math.round(h)) }
+  }
+
+  function resize(): Grid {
+    const r = cssSize()
     const dpr = Math.min(maxDpr, window.devicePixelRatio || 1)
     g.fs = sizeFor(r.width, r.height)
     g.dpr = dpr
     g.cw = Math.max(3, Math.round(g.fs * CELL_W * dpr))
     g.ch = Math.max(6, Math.round(g.fs * CELL_H * dpr))
-    g.W = surface.width = Math.max(1, Math.round(r.width * dpr))
-    g.H = surface.height = Math.max(1, Math.round(r.height * dpr))
+    const d = deviceSize(r, dpr)
+    g.W = surface.width = d.W
+    g.H = surface.height = d.H
     g.cols = Math.max(1, Math.floor(g.W / g.cw))
     g.rows = Math.max(1, Math.floor(g.H / g.ch))
     g.ox = Math.floor((g.W - g.cols * g.cw) / 2)
@@ -334,8 +380,9 @@ export function makeGrid(canvas: HTMLCanvasElement, sizeFor: (w: number, h: numb
   }
 
   function text(x: number, y: number, s: string, color: string, a = 1, max = 1e9): void {
-    const n = Math.min(s.length, max)
-    for (let k = 0; k < n; k++) set(x + k, y, s[k], color, a)
+    const c = cells(s)
+    const n = Math.min(c.length, max)
+    for (let k = 0; k < n; k++) set(x + k, y, c[k], color, a)
   }
 
   function blit(c: string, color: string, a: number, px: number, py: number): void {
@@ -411,9 +458,32 @@ export function makeGrid(canvas: HTMLCanvasElement, sizeFor: (w: number, h: numb
     clearTimeout(lostTimer)
     if (gone || !gl) return
     if (!gl.init()) return fallback()
-    atlasDirty = true
-    flush()
+    rebuild()
   }
+  /** Nach einem Treiber-Neustart ist auch der Atlas leer (ein GPU-beschleunigtes 2D-Canvas verliert seinen Inhalt):
+   *  Glyphen neu malen lassen und das Bild neu zeichnen, statt die alten Rechtecke aus dem leeren Atlas zu kopieren. */
+  function rebuild(): void {
+    if (gone) return
+    invalidate()
+    quads.reset()
+    const again = repaints.get(g)
+    if (again) again()
+    else if (gl) flush()
+  }
+  // Atlas und reiner 2D-Weg: Chromium meldet einen verlorenen und wiederhergestellten 2D-Kontext am Canvas
+  // (contextlost/contextrestored) – danach ist es leer und muss neu gemalt werden
+  const on2dLost = (e: Event): void => e.preventDefault()
+  const on2dRestored = (): void => rebuild()
+  const hook2d = (c: HTMLCanvasElement): void => {
+    c.addEventListener('contextlost', on2dLost)
+    c.addEventListener('contextrestored', on2dRestored)
+  }
+  const unhook2d = (c: HTMLCanvasElement): void => {
+    c.removeEventListener('contextlost', on2dLost)
+    c.removeEventListener('contextrestored', on2dRestored)
+  }
+  hook2d(atlas)
+  if (!gl) hook2d(surface)
   function fallback(): void {
     if (gone || !gl) return
     glFailed = true
@@ -426,7 +496,11 @@ export function makeGrid(canvas: HTMLCanvasElement, sizeFor: (w: number, h: numb
     surface.width = g.W
     surface.height = g.H
     ctx = surface.getContext('2d')!
-    // letztes Bild nachzeichnen
+    hook2d(surface)
+    observe()
+    // Bild neu zeichnen – mit neu gemaltem Atlas, der alte kann mit dem Kontext leer geworden sein
+    if (repaints.has(g)) return rebuild()
+    // ohne repaint (laufende Animation wie RainAway): letztes Bild nachzeichnen, das nächste malt ohnehin alles neu
     const d = quads.data
     for (let k = 0; k < quads.n; k++) {
       const o = k * QUAD
@@ -442,6 +516,42 @@ export function makeGrid(canvas: HTMLCanvasElement, sizeFor: (w: number, h: numb
     canvas.addEventListener('webglcontextrestored', onRestored)
   }
 
+  // ---------- genaue Größe in Gerätepixeln ----------
+  // devicePixelContentBoxSize ist das Maß, das der Compositor wirklich benutzt (an Pixelkanten gerundet, ohne
+  // Transformationen). Es kommt erst nach dem nächsten Layout – bis dahin rechnet resize() selbst. Weicht das genaue
+  // Maß ab oder wechselt die Pixeldichte (anderer Monitor, auch ohne resize-Ereignis), baut das Raster neu auf.
+  let box: { w: number; h: number; cssW: number; cssH: number } | null = null
+  let ro: ResizeObserver | null = null
+  const onBox = (es: ResizeObserverEntry[]): void => {
+    const e = es[es.length - 1]
+    const d = e?.devicePixelContentBoxSize?.[0]
+    const c = e?.contentBoxSize?.[0]
+    if (gone || !d || !c) return
+    box = { w: d.inlineSize, h: d.blockSize, cssW: c.inlineSize, cssH: c.blockSize }
+    // noch nie aufgebaut, oder es passt schon
+    if (!g.W) return
+    const want = deviceSize(cssSize(), Math.min(maxDpr, window.devicePixelRatio || 1))
+    if (want.W === g.W && want.H === g.H) return
+    if (opts.resized) opts.resized()
+    else {
+      resize()
+      repaints.get(g)?.()
+    }
+  }
+  function observe(): void {
+    ro?.disconnect()
+    box = null
+    if (typeof ResizeObserver === 'undefined') return
+    try {
+      ro ??= new ResizeObserver(onBox)
+      ro.observe(surface, { box: 'device-pixel-content-box' })
+    } catch {
+      // ohne device-pixel-content-box bleibt es bei der eigenen Rechnung
+      ro = null
+    }
+  }
+  observe()
+
   function dispose(): void {
     gone = true
     live.delete(g)
@@ -449,6 +559,10 @@ export function makeGrid(canvas: HTMLCanvasElement, sizeFor: (w: number, h: numb
     clearTimeout(lostTimer)
     canvas.removeEventListener('webglcontextlost', onLost)
     canvas.removeEventListener('webglcontextrestored', onRestored)
+    unhook2d(surface)
+    unhook2d(atlas)
+    ro?.disconnect()
+    ro = null
     // ausgehängtes Canvas (RainAway, Schriftzug weg): Kontext gleich abgeben statt auf die Speicherbereinigung zu warten
     gl?.dispose(!canvas.isConnected)
     swapped?.undo()

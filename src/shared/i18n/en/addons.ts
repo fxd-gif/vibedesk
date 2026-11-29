@@ -228,7 +228,7 @@ const dict: Record<string, string> = {
   'Aufgabe erledigt': 'task done',
   'Strg+K → Makro: {name}': 'Ctrl+K → Macro: {name}',
   'Projekt im Vordergrund': 'Project in front',
-  'wartet': 'waits',
+  'wartet': 'waiting',
   'höchstens {time}': 'at most {time}',
   '{channel} → {value} in {time}': '{channel} → {value} in {time}',
   'Musik {state}': 'Music {state}',

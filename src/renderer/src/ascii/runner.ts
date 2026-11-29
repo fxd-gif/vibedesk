@@ -24,7 +24,8 @@ export interface Runner {
   wake(): void
   /** wieder anwerfen, auch wenn die Szene fertig war – mit fromZero von vorn (t = 0) */
   restart(fromZero?: boolean): void
-  /** läuft gerade ein Bild-Takt? */
+  /** läuft gerade ein Bild-Takt, der auch zeichnen darf? Nein ohne Fokus, verdeckt, bei reduzierter Bewegung …
+   *  – dann zeichnet die Szene selbst ein Standbild, wenn sich etwas ändert. */
   readonly running: boolean
   dispose(): void
 }
@@ -116,7 +117,8 @@ export function runner(el: Element, frame: Frame, opts: RunnerOptions = {}): Run
       wake()
     },
     get running() {
-      return raf !== 0 || timer !== undefined
+      // ein angemeldeter Rückruf, der beim nächsten Bild an may() scheitert, zeichnet nichts mehr
+      return (raf !== 0 || timer !== undefined) && may()
     },
     dispose() {
       gone = true

@@ -61,12 +61,13 @@ export function currentLamps(): Lamp[] {
   return lampsOf(useSessions.getState().sessions, useWorkflow.getState().sessions, lights.slots)
 }
 
-/** Für den Shader: meldet sich nur, wenn sich Platz, Status oder Sichtbarkeit eines Lichts ändert */
+/** Für Shader und Zeichenregen: meldet sich nur, wenn sich Platz, Status, Wartebeginn, Name oder Sichtbarkeit eines
+ *  Lichts ändert (der Zeichenregen schreibt Name und Wartezeit in seine Fenster) */
 export function subscribeLamps(cb: (lamps: Lamp[]) => void): () => void {
   let key: string | null = null
   const check = (): void => {
     const lamps = currentLamps()
-    const k = lamps.map((l) => `${l.id}:${l.slot}:${l.status}`).join('|')
+    const k = lamps.map((l) => `${l.id}:${l.slot}:${l.status}:${l.waitingSince ?? ''}:${l.name}`).join('|')
     if (k === key) return
     key = k
     cb(lamps)

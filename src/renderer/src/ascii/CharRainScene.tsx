@@ -4,15 +4,13 @@
 // wie die drei Terminals im Hero der Website. Dichte = Regen-Regler. 30 Bilder/s, im Sparmodus 15 und gröber,
 // nur solange VibeDesk vorn liegt; reduzierte Bewegung = Standbild.
 import { useEffect, useRef } from 'react'
-import { makeGrid } from './grid'
+import { cells, makeGrid } from './grid'
 import { asciiColors, type AsciiColors } from './palette'
-import { fit, paneRects, type PaneRect } from './panes'
+import { fit, nextMinute, paneRects, waitingLines, type PaneRect } from './panes'
 import { lampLook, lampsAnimate, type Lamp } from '../ambience/lights'
 import { lampStatusText } from '../ambience/lampText'
 import { subscribeLamps, useLights } from '../store/lightsStore'
 import type { SessionStatus } from '../../../shared/types'
-import { t as tr } from '../../../shared/i18n'
-import { waitedFor } from '../../../shared/waiting'
 import { reducedMotion, runner, type Runner } from './runner'
 import { saverActive } from '../ambience/framePolicy'
 import { useOnBattery } from '../ambience/RainCanvas'
@@ -51,23 +49,42 @@ export function CharRainScene({ intensity }: { intensity: number }): React.JSX.E
   useEffect(() => {
     density.current = intensity
     // war der Regen auf 0 und alles gefallen, steht der Läufer – dann ohne Zeitsprung wieder anwerfen
-    if (motionOk.current) run.current?.restart(false)
-    else still.current()
+    refresh(run.current, still.current)
   }, [intensity])
 
   useEffect(() => {
     const canvas = ref.current!
     const C = asciiColors()
     // Sparmodus: weniger Pixel; sonst wie der Regen-Shader höchstens 1,5-fach
-    const g = makeGrid(canvas, () => 13, { maxDpr: saver ? 1 : 1.5, repaint: () => still.current() })
+    const g = makeGrid(canvas, () => 13, { maxDpr: saver ? 1 : 1.5, repaint: () => still.current(), resized: () => onResize() })
     let drops: Drop[] = []
     let rings: Ring[] = []
     let umbrella: [number, number] | null = null
     let t0 = 0
     let lamps: Lamp[] = []
     let panes: PaneRect[] = []
+    /** nächster Minutenwechsel einer Wartezeit („gerade eben“ → „1 min“) */
+    let minute: ReturnType<typeof setTimeout> | undefined
     const placePanes = (): void => {
       panes = useLights.getState().outlook ? [] : paneRects(lamps, g.cols, g.rows)
+      planMinute()
+    }
+    // Wartezeit im Standbild (ohne Fokus, reduzierte Bewegung) weiterzählen: ein Zeitgeber je Minutenwechsel, kein Takt.
+    // Läuft der Takt, zeichnet er die Dauer ohnehin bei jedem Bild neu.
+    function planMinute(): void {
+      clearTimeout(minute)
+      minute = undefined
+      const now = Date.now()
+      let at = Infinity
+      for (const p of panes) {
+        const since = p.lamp.status === 'waiting' ? p.lamp.waitingSince : undefined
+        if (since) at = Math.min(at, nextMinute(since, now))
+      }
+      if (at === Infinity) return
+      minute = setTimeout(() => {
+        if (!run.current?.running) still.current()
+        planMinute()
+      }, at - now + 50)
     }
 
     const drop = (y = -1 - Math.random() * 2): Drop => {
@@ -188,17 +205,13 @@ export function CharRainScene({ intensity }: { intensity: number }): React.JSX.E
       const max = w - 4
       const inner = h - 2
       let lines = [lampStatusText(lamp)]
-      if (lamp.status === 'waiting' && lamp.waitingSince) {
-        const long = tr('wartet auf dich')
-        const [head, dur] = [long.length <= max ? long : tr('wartet'), waitedFor(lamp.waitingSince)]
-        const one = `${head} · ${dur}`
-        lines = inner >= 3 ? [head, dur] : one.length <= max ? [one] : [head]
-      }
+      if (lamp.status === 'waiting' && lamp.waitingSince) lines = waitingLines(lamp.waitingSince, max, inner)
       const sy0 = y + 1 + Math.floor((inner - lines.length) / 2)
       lines.forEach((l, k) => {
         const st = fit(l, max)
-        const sx = x + Math.floor((w - st.length) / 2)
-        for (let i = -1; i <= st.length; i++) g.set(sx + i, sy0 + k, ' ', color)
+        const n = cells(st).length
+        const sx = x + Math.floor((w - n) / 2)
+        for (let i = -1; i <= n; i++) g.set(sx + i, sy0 + k, ' ', color)
         g.text(sx, sy0 + k, st, color, lamp.status === 'idle' ? 0.6 : k ? 0.7 : 0.95)
       })
     }
@@ -213,12 +226,12 @@ export function CharRainScene({ intensity }: { intensity: number }): React.JSX.E
     still.current()
     run.current = runner(canvas, frame, { fps: saver ? 15 : 30, allowed: () => motionOk.current, needsFocus: true })
 
-    // Sessions kommen und gehen, wechseln den Status, der Ausblick öffnet: Fenster neu setzen
+    // Sessions kommen und gehen, wechseln den Status, der Ausblick öffnet: Fenster neu setzen. Ohne Fokus
+    // (zweiter Monitor, Autostart) steht der Takt – dann ein Standbild, sonst blieben Rahmen und Fenster veraltet.
     const onLamps = (next: Lamp[]): void => {
       lamps = next
       placePanes()
-      if (motionOk.current) run.current?.restart(false)
-      else still.current()
+      refresh(run.current, still.current)
     }
     const offLamps = subscribeLamps(onLamps)
     // im Ausblick zeichnet Outlook.tsx die Fenster selbst (beschriftet, anklickbar)
@@ -255,6 +268,7 @@ export function CharRainScene({ intensity }: { intensity: number }): React.JSX.E
       offLamps()
       offOutlook()
       clearTimeout(q)
+      clearTimeout(minute)
       window.removeEventListener('pointermove', onMove)
       document.removeEventListener('pointerleave', onLeave)
       window.removeEventListener('resize', onResize)
@@ -264,6 +278,12 @@ export function CharRainScene({ intensity }: { intensity: number }): React.JSX.E
   }, [saver])
 
   return <canvas ref={ref} className="rain-canvas ascii-scene" data-testid="ascii-scene" aria-hidden />
+}
+
+/** neu zeichnen: Läuft der Takt (VibeDesk vorn, Bewegung erlaubt), macht er das; sonst ein einzelnes Standbild */
+function refresh(run: Runner | null, still: () => void): void {
+  run?.restart(false)
+  if (!run?.running) still()
 }
 
 const statusColor = (s: SessionStatus, C: AsciiColors): string =>
