@@ -27,12 +27,24 @@ interface NoteCache {
   /** seit dem letzten Einlesen hat sich etwas geändert (oder es gibt keinen Wächter) */
   dirty: boolean
   watcher: fs.FSWatcher | null
+  /** Beginn des letzten vollen Abgleichs (Date.now) */
+  scannedAt: number
 }
+/**
+ * Wächter können Ereignisse verlieren (Netzlaufwerke, \wsl$, Sync-Werkzeuge). Darum gilt die gemerkte Liste höchstens so lange
+ * ohne neuen Abgleich; der ist inkrementell (mtime + Größe je Datei) und kostet bei 500 Notizen nur wenige Millisekunden.
+ */
+const FRESH_MS = 30_000
 const caches = new Map<string, NoteCache>()
+
+/** gemerkte Liste noch gültig: nichts gemeldet, Wächter läuft, letzter Abgleich nicht älter als FRESH_MS */
+function fresh(c: NoteCache): boolean {
+  return !!c.list && !c.dirty && !!c.watcher && Date.now() - c.scannedAt < FRESH_MS
+}
 
 function cacheOf(dir: string): NoteCache {
   let c = caches.get(dir)
-  if (!c) caches.set(dir, (c = { files: new Map(), list: null, dirty: true, watcher: null }))
+  if (!c) caches.set(dir, (c = { files: new Map(), list: null, dirty: true, watcher: null, scannedAt: 0 }))
   return c
 }
 
@@ -70,9 +82,12 @@ export class BrainStore {
   /** alle Notizen, auch aus Unterordnern (Obsidian-Nutzer sortieren gern) – aus dem Speicher, solange sich nichts geändert hat */
   list(): NoteMeta[] {
     const c = cacheOf(this.dir)
-    if (c.list && !c.dirty && c.watcher) return c.list.slice()
+    if (c.list && fresh(c)) return c.list.slice()
+    // Wächter VOR dem Einlesen anlegen: was zwischen Lesen und Wächter von außen geschähe, bliebe sonst für immer unbemerkt
+    watchNotes(this.dir, c)
     // vor dem Einlesen „sauber“ setzen: eine Änderung währenddessen macht die Liste gleich wieder ungültig
     c.dirty = false
+    c.scannedAt = Date.now()
     const seenFiles = new Set<string>()
     const out: NoteMeta[] = []
     const seen = new Set<string>()
@@ -115,7 +130,6 @@ export class BrainStore {
     walk(this.dir, 0)
     for (const p of c.files.keys()) if (!seenFiles.has(p)) c.files.delete(p)
     c.list = out
-    watchNotes(this.dir, c)
     return out.slice()
   }
 
@@ -151,7 +165,7 @@ export class BrainStore {
   get(title: string): NoteMeta | null {
     // aus dem Speicher, wenn die Liste aktuell ist (der Wächter hat nichts gemeldet)
     const c = cacheOf(this.dir)
-    if (c.list && !c.dirty && c.watcher) {
+    if (c.list && fresh(c)) {
       const want = titleKey(title)
       const hit = c.list.find((n) => titleKey(n.title) === want)
       if (hit) return hit

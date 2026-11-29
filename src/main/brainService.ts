@@ -404,7 +404,8 @@ export class BrainService {
     if (!fs.existsSync(dir)) return
     try {
       const w = fs.watch(dir, { recursive: true }, (_ev, f) => {
-        if (f && String(f).toLowerCase().endsWith('.md')) this.changed(p.id)
+        // filename === null: Pufferüberlauf (Windows) – irgendetwas hat sich geändert, also neu laden
+        if (!f || String(f).toLowerCase().endsWith('.md')) this.changed(p.id)
       })
       w.on('error', () => {
         w.close()

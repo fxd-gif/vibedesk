@@ -1,6 +1,6 @@
 // Ablauf der Layout-Rechnung: Nachrichten annehmen, Schritte takten, Positionen zurückschicken.
 // Läuft im Worker (layout.worker.ts); kann der Worker nicht starten, läuft derselbe Ablauf im Fenster-Thread.
-import { ALPHA_DECAY, ALPHA_MIN, jsEngine, wasmEngine, type LayoutEngine } from './engine'
+import { ALPHA_DECAY, ALPHA_MIN, jsEngine, wasmEngine, type LayoutEngine, type LayoutInput } from './engine'
 import type { FromWorker, ToWorker } from './protocol'
 
 // native/layout als base64, beim Bauen von native/build.mjs erzeugt; fehlt die Datei (kein Rust), gibt es nur die JS-Engine
@@ -26,24 +26,64 @@ function wasmModule(): Promise<WebAssembly.Module | null> {
 
 export function layoutHost(send: (m: FromWorker, transfer: Transferable[]) => void): (m: ToWorker) => Promise<void> {
   let engine: LayoutEngine | null = null
+  // Graph der laufenden Engine und festgehaltene Knoten – für den Wechsel auf die JS-Engine mitten im Lauf
+  let input: LayoutInput | null = null
+  const fixed = new Map<number, [number, number]>()
   let gen = 0
+  // zählt jede Nachricht, die die Engine ersetzt oder beendet (set, stop) – ein wartendes set merkt so, dass es überholt wurde
+  let epoch = 0
   let n = 0
   let alpha = 0
   let target = 0
   let timer: ReturnType<typeof setTimeout> | undefined
   let lastMs = 0
 
+  /** Die Rust-Engine ist ausgefallen (Wasm-Trap, Speicher): mit den letzten Positionen auf d3 weiterrechnen, sonst von vorn */
+  const toJs = (): void => {
+    const old = engine!
+    let x = input!.x
+    let y = input!.y
+    try {
+      const fx = new Float32Array(n)
+      const fy = new Float32Array(n)
+      old.read(fx, fy)
+      if (fx.every(Number.isFinite) && fy.every(Number.isFinite)) {
+        x = Float64Array.from(fx)
+        y = Float64Array.from(fy)
+      }
+    } catch {
+      // Instanz unbrauchbar – dann gelten die Startpositionen des Graphen
+    }
+    try {
+      old.dispose()
+    } catch {
+      // ebenso
+    }
+    engine = jsEngine({ ...input!, x, y })
+    for (const [i, [fx, fy]] of fixed) engine.fix(i, fx, fy)
+  }
+  /** Wirft die Rust-Engine, einmal auf die JS-Engine wechseln und den Aufruf wiederholen; die JS-Engine meldet ihre Fehler selbst */
+  const guarded = <T>(f: () => T): T => {
+    try {
+      return f()
+    } catch (e) {
+      if (!engine || engine.kind === 'js') throw e
+      toJs()
+      return f()
+    }
+  }
+
   const post = (still: boolean): void => {
     if (!engine) return
     const x = new Float32Array(n)
     const y = new Float32Array(n)
-    engine.read(x, y)
+    guarded(() => engine!.read(x, y))
     send({ type: 'pos', gen, x, y, engine: engine.kind, ms: lastMs, still }, [x.buffer, y.buffer])
   }
   const step = (): void => {
     alpha += (target - alpha) * ALPHA_DECAY
     const t0 = performance.now()
-    engine!.tick(alpha)
+    guarded(() => engine!.tick(alpha))
     lastMs = performance.now() - t0
   }
   // höchstens 60 Schritte je Sekunde; in Ruhe (alpha klein, kein Ziel) hört der Takt auf
@@ -62,8 +102,14 @@ export function layoutHost(send: (m: FromWorker, transfer: Transferable[]) => vo
   const drop = (): void => {
     clearTimeout(timer)
     timer = undefined
-    engine?.dispose()
+    try {
+      engine?.dispose()
+    } catch {
+      // eine kaputte Wasm-Instanz darf das Aufräumen nicht aufhalten
+    }
     engine = null
+    input = null
+    fixed.clear()
   }
 
   return async (m) => {
@@ -71,10 +117,12 @@ export function layoutHost(send: (m: FromWorker, transfer: Transferable[]) => vo
       case 'set': {
         drop()
         gen = m.gen
+        const mine = ++epoch
         const mod = m.engine === 'js' ? null : await wasmModule()
-        // während des Kompilierens kam schon ein neuerer Graph
-        if (m.gen !== gen) return
+        // während des Kompilierens kam schon ein neuerer Graph oder ein stop
+        if (mine !== epoch) return
         n = m.input.x.length
+        input = m.input
         try {
           engine = mod ? wasmEngine(mod, m.input) : jsEngine(m.input)
         } catch {
@@ -98,13 +146,18 @@ export function layoutHost(send: (m: FromWorker, transfer: Transferable[]) => vo
         wake()
         break
       case 'fix':
-        engine?.fix(m.i, m.x, m.y)
+        if (engine) {
+          fixed.set(m.i, [m.x, m.y])
+          guarded(() => engine!.fix(m.i, m.x, m.y))
+        }
         wake()
         break
       case 'free':
-        engine?.free(m.i)
+        fixed.delete(m.i)
+        if (engine) guarded(() => engine!.free(m.i))
         break
       case 'stop':
+        epoch++
         drop()
         break
     }
