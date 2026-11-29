@@ -3,7 +3,7 @@ import { t, tn } from '../../../shared/i18n'
 import { create } from 'zustand'
 import { api } from '../api'
 import type { NoticeKind, SessionStatus } from '../../../shared/types'
-import { heldSummary, pushLog, route } from './notifyRules'
+import { heldSummary, pushLog, route, staysOpen, trimToasts } from './notifyRules'
 import { useFocus } from './focusStore'
 import { sessionAgent, termWin, useSessions } from './sessionStore'
 import { agentName } from '../../../shared/agents'
@@ -73,7 +73,8 @@ function showToast(input: Notice): void {
       s.toasts.filter((x) => !(input.key && x.key === input.key)),
       input
     )
-    return { toasts: [n, ...list].slice(0, MAX_TOASTS) }
+    // einmalige Fragen und Wichtiges dürfen nicht ungesehen herausfallen – gekürzt wird nur, was ohnehin von selbst geht
+    return { toasts: trimToasts([n, ...list], MAX_TOASTS) }
   })
   const n = useNotify.getState().toasts[0]
   const ms = n.sticky ? 0 : TOAST_MS[n.kind]
@@ -104,6 +105,11 @@ export function notify(input: NoticeInput & { kind: NoticeKind }, visible = fals
 /** Karte ohne Verlauf – für Hinweise von VibeDesk selbst */
 export function inform(title: string, body?: string, actions?: NoticeAction[], key?: string, sticky = false): void {
   showToast({ id: ++seq, kind: 'info', title, body, actions, key, time: Date.now(), sticky })
+}
+
+/** offen ist eine Karte, die bis zum Klick stehen bleibt (andere Frage, „wartet“, Fehler …) */
+export function stayingOpen(): boolean {
+  return useNotify.getState().toasts.some(staysOpen)
 }
 
 export function dismiss(id: number): void {

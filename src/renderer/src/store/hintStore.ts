@@ -1,16 +1,17 @@
 // Leise Tipps statt neuer Symbole: Jeder Tipp kommt höchstens einmal, nie in Fokus-Runden und nie, wenn schon eine Karte da ist.
+// Im selben Takt kommen die einmaligen Fragen (Discord, Stern) – höchstens eine, mit Abstand zu jedem Tipp und jeder Frage.
 import { t } from '../../../shared/i18n'
 import { openPanel } from '../windows/palette/CommandPalette'
 import { openSettings } from '../windows/SettingsWindow'
 import { toggleZen, tidyNow } from '../desktop/calm'
-import { useFocus } from './focusStore'
 import { inform, useNotify, type NoticeAction } from './notifyStore'
 import { useSessions } from './sessionStore'
 import { useSettings } from './settingsStore'
 import { useUi } from './uiStore'
 import { hasEdits } from './workflowReducer'
 import { useWorkflow } from './workflowStore'
-import { HINT_GAP_MS as GAP_MS, HINT_WARMUP_MS as WARMUP_MS, nextHint, shouldAskDiscord, type HintId } from './hintRules'
+import { HINT_GAP_MS as GAP_MS, HINT_WARMUP_MS as WARMUP_MS, nextAsk, nextHint, type HintId } from './hintRules'
+import { busyNow, lastAsk, markAsk } from './askGate'
 import { askDiscord } from './discordAsk'
 
 const CHECK_MS = 20_000
@@ -64,7 +65,6 @@ export function wireHints(): void {
   if (wired) return
   wired = true
   const started = Date.now()
-  let last = 0
   let done = 0
   // Discord-Frage: läuft gerade eine Prüfung, bzw. wann zuletzt ohne laufendes Discord geprüft
   let asking = false
@@ -83,21 +83,25 @@ export function wireHints(): void {
     const s = useSettings.getState().s
     if (!s?.onboarded) return
     const at = Date.now()
-    const busy = useFocus.getState().state.phase === 'work' || !!useUi.getState().zen
+    const busy = busyNow()
     const toasts = useNotify.getState().toasts.length
-    // einmalige Frage, kein Tipp – deshalb auch bei ausgeschalteten Tipps; läuft Discord nicht, erst nach dem Abstand wieder schauen
-    if (!asking && shouldAskDiscord({ settings: s, done, busy, toasts, sinceStart: at - started, sinceLast: Math.min(at - last, at - askedAt) })) {
+    // einmalige Fragen, keine Tipps – deshalb auch bei ausgeschalteten Tipps; während die Discord-Prüfung läuft, nichts anderes
+    if (asking) return
+    const ask = nextAsk({ settings: s, done, busy, toasts, sinceStart: at - started, sinceLast: at - lastAsk(), sinceDiscordCheck: at - askedAt })
+    if (ask === 'discord') {
+      // läuft Discord nicht, erst nach dem Abstand wieder schauen (askedAt) – den gemeinsamen Zeitpunkt setzt nur eine gezeigte Frage
       asking = true
       askedAt = at
-      void askDiscord()
-        .then((shown) => {
-          if (shown) last = Date.now()
-        })
-        .finally(() => (asking = false))
+      void askDiscord().finally(() => (asking = false))
+      return
+    }
+    if (ask === 'star') {
+      // wie in notifyStore nachgeladen – die Karte prüft selbst noch einmal, ob sie fällig ist
+      void import('./starAsk').then((m) => m.askStar())
       return
     }
     if (!s.hintsOn) return
-    if (at - started < WARMUP_MS || at - last < GAP_MS) return
+    if (at - started < WARMUP_MS || at - lastAsk() < GAP_MS) return
     if (busy || toasts) return
     const ui = useUi.getState()
     const id = nextHint(
@@ -112,7 +116,7 @@ export function wireHints(): void {
     )
     const hint = HINTS.find((h) => h.id === id)
     if (!hint) return
-    last = at
+    markAsk(at)
     useSettings.getState().set({ hintsSeen: [...(s.hintsSeen ?? []), hint.id] })
     inform(hint.title(), hint.body(), hint.actions(), 'hint')
   }, CHECK_MS)

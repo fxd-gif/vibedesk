@@ -2,10 +2,11 @@
 import type { PanelId, Settings } from '../../../shared/types'
 import { isSimpleOff, moduleOn } from '../desktop/modules'
 import { presenceCustomized } from '../../../shared/presence'
+import { starAskDue } from '../../../shared/starAsk'
 
 export type HintId = 'merge' | 'calm' | 'git' | 'scene' | 'toolbox'
 
-/** Mindestabstand zwischen zwei Tipps (auch zur Discord-Frage) */
+/** Mindestabstand zwischen zwei Tipps oder einmaligen Fragen (Discord, Stern, Mitzählen) */
 export const HINT_GAP_MS = 8 * 60_000
 /** erst nach dieser Zeit seit dem Start – niemand will beim Hochfahren belehrt werden */
 export const HINT_WARMUP_MS = 90_000
@@ -41,16 +42,19 @@ export const DISCORD_OLD_HINT = 'discord'
 /** so viele fertige Claude-Runden seit dem Start, bevor gefragt wird */
 export const DISCORD_ASK_AFTER_DONE = 3
 
-export type DiscordAskSettings = Pick<Settings, 'onboarded' | 'hintsSeen' | 'modulesOff'> & {
-  discord: Settings['discord']
+/** was jede einmalige Frage aus den Einstellungen braucht */
+export type AskSettings = Pick<Settings, 'onboarded'> & {
   streamer: Pick<Settings['streamer'], 'enabled'>
   notify: Pick<Settings['notify'], 'toasts'>
 }
 
-export interface DiscordAskCtx {
-  settings: DiscordAskSettings
-  /** fertige Claude-Runden seit dem Start */
-  done: number
+export type DiscordAskSettings = AskSettings & Pick<Settings, 'hintsSeen' | 'modulesOff'> & { discord: Settings['discord'] }
+
+export type StarAskSettings = AskSettings & Partial<Pick<Settings, 'doneCount' | 'starAsked'>>
+
+/** Lage im Moment – gemeinsam für Discord- und Stern-Frage */
+export interface AskCtx<S extends AskSettings = AskSettings> {
+  settings: S
   /** Fokus-Runde läuft oder Zen-Modus an */
   busy: boolean
   /** offene Karten unten rechts */
@@ -59,6 +63,30 @@ export interface DiscordAskCtx {
   sinceStart: number
   /** ms seit dem letzten Tipp (oder der letzten Frage) */
   sinceLast: number
+}
+
+export interface DiscordAskCtx extends AskCtx<DiscordAskSettings> {
+  /** fertige Claude-Runden seit dem Start */
+  done: number
+}
+
+export type StarAskCtx = AskCtx<StarAskSettings>
+
+/**
+ * Darf gerade überhaupt eine einmalige Frage kommen? Nie vor dem Onboarding, nie bei ausgeschalteten Karten,
+ * nie im Stream, nie in Fokus-Runde oder Zen-Modus, nie über einer anderen Karte – und erst nach Aufwärmzeit und Abstand.
+ */
+export function askWindowOpen(c: AskCtx): boolean {
+  const s = c.settings
+  return (
+    s.onboarded &&
+    s.notify?.toasts !== false &&
+    !s.streamer.enabled &&
+    !c.busy &&
+    c.toasts === 0 &&
+    c.sinceStart >= HINT_WARMUP_MS &&
+    c.sinceLast >= HINT_GAP_MS
+  )
 }
 
 /**
@@ -85,17 +113,49 @@ export function discordAskBlocked(s: Pick<DiscordAskSettings, 'hintsSeen' | 'mod
  * Ob Discord überhaupt läuft, prüft der Aufrufer erst danach (asynchron).
  */
 export function shouldAskDiscord(c: DiscordAskCtx): boolean {
+  return askWindowOpen(c) && !discordAskBlocked(c.settings) && c.done >= DISCORD_ASK_AFTER_DONE
+}
+
+/**
+ * Einmalige Stern-Bitte: fällig nach der zehnten fertigen Runde, gezeigt aber nur in einem ruhigen Moment.
+ * Ist der Moment nie ruhig (z. B. Karten dauerhaft aus), kommt sie nie – so soll es sein.
+ */
+export function shouldAskStar(c: StarAskCtx): boolean {
+  return askWindowOpen(c) && starAskDue(c.settings.doneCount ?? 0, !!c.settings.starAsked)
+}
+
+export type AskId = 'discord' | 'star'
+
+export interface NextAskCtx extends AskCtx<DiscordAskSettings & StarAskSettings> {
+  done: number
+  /** ms seit der letzten Discord-Prüfung, bei der Discord nicht lief – erst nach dem Abstand wieder schauen */
+  sinceDiscordCheck: number
+}
+
+/** welche einmalige Frage jetzt dran ist – höchstens eine, Discord vor dem Stern */
+export function nextAsk(c: NextAskCtx): AskId | null {
+  if (shouldAskDiscord({ ...c, sinceLast: Math.min(c.sinceLast, c.sinceDiscordCheck) })) return 'discord'
+  if (shouldAskStar(c)) return 'star'
+  return null
+}
+
+export interface CountAskCtx {
+  settings: AskSettings & Pick<Settings, 'countMe'> & Partial<Pick<Settings, 'countMeAsked'>>
+  /** Fokus-Runde läuft oder Zen-Modus an */
+  busy: boolean
+  /** eine Karte ist offen, die bis zum Klick stehen bleibt (andere Frage, „wartet“, Fehler …) */
+  staying: boolean
+}
+
+/**
+ * Mitzähl-Frage zu ihrem Zeitpunkt (3 min nach dem Start): 'ask' = jetzt zeigen, 'later' = gleich noch einmal
+ * schauen (Stream, Fokus, andere Karte offen), 'never' = in dieser Sitzung nicht mehr.
+ */
+export function countAskStep(c: CountAskCtx): 'ask' | 'later' | 'never' {
   const s = c.settings
-  return (
-    s.onboarded &&
-    !discordAskBlocked(s) &&
-    c.done >= DISCORD_ASK_AFTER_DONE &&
-    !s.streamer.enabled &&
-    !c.busy &&
-    c.toasts === 0 &&
-    c.sinceStart >= HINT_WARMUP_MS &&
-    c.sinceLast >= HINT_GAP_MS
-  )
+  if (!s.onboarded || s.countMe !== null || (s.countMeAsked ?? 0) >= 2 || s.notify?.toasts === false) return 'never'
+  if (s.streamer.enabled || c.busy || c.staying) return 'later'
+  return 'ask'
 }
 
 /** Discord-Schalter benutzt (egal wohin): danach nie mehr fragen */

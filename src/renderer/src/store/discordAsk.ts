@@ -1,6 +1,7 @@
 // Einmal fragen, ob Freunde auf Discord sehen dürfen, dass man vibecodet – nur wenn Discord wirklich läuft.
 import { t } from '../../../shared/i18n'
 import { api } from '../api'
+import { markAsk } from './askGate'
 import { inform } from './notifyStore'
 import { useSettings } from './settingsStore'
 import { DISCORD_ASK, discordAskBlocked, discordAskPatch } from './hintRules'
@@ -12,6 +13,7 @@ export async function askDiscord(): Promise<boolean> {
   // Einstellungen können sich während der Prüfung geändert haben – dieselben Ausschlussgründe wie die Regel
   if (!running || !s || discordAskBlocked(s)) return false
   useSettings.getState().set({ hintsSeen: [...(s.hintsSeen ?? []), DISCORD_ASK] })
+  markAsk()
   inform(
     t('Auf Discord zeigen, dass du vibecodest?'),
     t('Freunde sehen „Vibecodet an einem geheimen Projekt“ und einen Knopf zu VibeDesk. Abschalten geht jederzeit im Discord-Fenster.'),

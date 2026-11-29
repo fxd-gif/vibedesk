@@ -49,6 +49,28 @@ export function pushLog<T extends LogEntry>(log: T[], n: T, max = LOG_MAX): T[] 
   return [n, ...rest].slice(0, max)
 }
 
+export interface ToastLike {
+  kind: string
+  /** bleibt stehen, bis man einen Knopf drückt */
+  sticky?: boolean
+}
+
+/** Karte bleibt, bis man klickt: einmalige Fragen (sticky) und Wichtiges (wartet, Fehler, Wächter) */
+export function staysOpen(n: ToastLike): boolean {
+  return !!n.sticky || URGENT.has(n.kind as NoticeKind)
+}
+
+/**
+ * Karten auf `max` kürzen (neueste vorn). Es fliegen nur die ältesten Karten, die ohnehin von selbst verschwinden
+ * („fertig“, kurze Hinweise). Einmalige Fragen und Wichtiges bleiben, bis man klickt – auch über `max` hinaus;
+ * die Anzeige zeigt ohnehin nur eine Karte und „+n weitere“. Die neueste Karte bleibt immer.
+ */
+export function trimToasts<T extends ToastLike>(list: T[], max: number): T[] {
+  const out = [...list]
+  for (let i = out.length - 1; i >= 1 && out.length > max; i--) if (!staysOpen(out[i])) out.splice(i, 1)
+  return out
+}
+
 export function heldSummary(count: number): string {
   return tn(count, 'Während der Fokus-Runde kam {n} Mitteilung', 'Während der Fokus-Runde kamen {n} Mitteilungen')
 }
