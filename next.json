@@ -5,11 +5,15 @@
   "features": [
     {
       "title": "Lights across the street",
-      "text": "Every Claude Code session is a lit window in the city behind the rain: green is working, amber is waiting for you, blue is done."
+      "text": "Every Claude Code session gets its own light: a lit window in the city behind the rain, or a small terminal in the character rain. Green is working, amber is waiting for you, blue is done."
     },
     {
       "title": "Look outside (Ctrl+Tab)",
       "text": "Your windows step back, every light shows its session and status – click one to jump straight in."
+    },
+    {
+      "title": "Character rain, the new default",
+      "text": "The rain of this website as your background: drops made of characters, your mouse is an umbrella, and every session is a small terminal in its status color."
     },
     {
       "title": "Faster, and no Node.js needed",
@@ -26,10 +30,6 @@
     {
       "title": "A memory you can see",
       "text": "The brain shows what Claude knows about your project, as a graph or as files, with a log of what it read and learned."
-    },
-    {
-      "title": "Character rain",
-      "text": "The rain of this website as a background: drops made of characters, and your mouse is an umbrella."
     }
   ]
 }
