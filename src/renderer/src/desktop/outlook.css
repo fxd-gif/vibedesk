@@ -40,6 +40,9 @@
 .ol-lamp.own.st-idle .ol-pane { opacity: 0.35; }
 .ol-lamp.own.st-waiting .ol-pane { animation: ol-breathe 2.4s steps(12) infinite; }
 @keyframes ol-breathe { 50% { opacity: 0.45; } }
+/* Reduzierte Bewegung und Sparmodus: das wartende Licht leuchtet ruhig statt zu atmen */
+@media (prefers-reduced-motion: reduce) { .ol-lamp.own.st-waiting .ol-pane { animation: none; } }
+.app.saver .ol-lamp.own.st-waiting .ol-pane { animation: none; }
 
 .ol-label {
   position: absolute;
@@ -57,6 +60,8 @@
   white-space: nowrap;
   pointer-events: none;
 }
+/* Sparmodus: keine Live-Unschärfe über dem bewegten Hintergrund, dafür deckender (wie .app.saver .gwin) */
+.app.saver .ol-label { backdrop-filter: none; background: rgba(var(--bg2-rgb), 0.94); }
 .ol-name { font-size: 13.5px; color: var(--text); }
 .ol-status { font-family: var(--mono); font-size: 11.5px; color: var(--c); }
 

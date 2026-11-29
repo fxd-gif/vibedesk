@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from 'react'
 import { t } from '../../../shared/i18n'
 import { lampStatusText as statusText } from '../ambience/lampText'
 import { nextLamp, slotPos } from '../ambience/lights'
+import { outlookYieldsKey } from './outlookKeys'
 import { useBackdrop } from '../ambience/backdrop'
 import { toggleOutlook, useLamps, useLights } from '../store/lightsStore'
 import { termWin } from '../store/sessionStore'
@@ -50,6 +51,8 @@ function OutlookView(): React.JSX.Element {
   useEffect(() => {
     const onKey = (e: KeyboardEvent): void => {
       if (e.ctrlKey || e.altKey || e.metaKey) return // Strg+Tab gehört calm.ts
+      // Palette, Dialog oder Eingabefeld darüber: die Taste gehört ihnen (Enter führt den Befehl aus, ← → bewegen den Cursor, Esc schließt die Palette)
+      if (outlookYieldsKey(e.target as HTMLElement | null, !!document.querySelector('.pal-backdrop, .dlg-backdrop'))) return
       const step = e.key === 'Tab' ? (e.shiftKey ? -1 : 1) : e.key === 'ArrowRight' ? 1 : e.key === 'ArrowLeft' ? -1 : 0
       const sel = useLights.getState().selected
       if (e.key === 'Escape') toggleOutlook(false)

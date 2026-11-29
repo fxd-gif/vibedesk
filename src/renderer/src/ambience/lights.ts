@@ -108,3 +108,15 @@ export function nextLamp(lamps: Lamp[], current: string | null, dir: 1 | -1): st
 export function lampsAnimate(lamps: Pick<Lamp, 'status'>[]): boolean {
   return lamps.some((l) => l.status === 'working' || l.status === 'waiting')
 }
+
+/** Vorgewähltes Licht beim Öffnen des Ausblicks: die Session, die am längsten wartet – sonst die erste in Bildreihenfolge.
+ *  So holt Strg+Tab, Enter sofort etwas nach vorn. */
+export function initialLamp(lamps: Lamp[]): string | null {
+  const waiting = inViewOrder(lamps).filter((l) => l.status === 'waiting')
+  if (waiting.length) {
+    // Array.sort ist stabil: bei gleichem (oder fehlendem) Wartebeginn gewinnt die Bildreihenfolge
+    waiting.sort((a, b) => (a.waitingSince ?? Infinity) - (b.waitingSince ?? Infinity))
+    return waiting[0].id
+  }
+  return nextLamp(lamps, null, 1)
+}

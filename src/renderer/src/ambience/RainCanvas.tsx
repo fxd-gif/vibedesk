@@ -1,12 +1,13 @@
 import { useEffect, useRef, useState } from 'react'
 import { FRAG, VERT } from './rainShader'
 import { renderImageScene, renderScene, type SceneTextures } from './scenes'
-import { canvasDpr, frameInterval, saverActive, shouldDraw } from './framePolicy'
+import { canvasDpr, frameInterval, lampsMove, saverActive, shouldDraw } from './framePolicy'
 import { lampLook, lampsAnimate, MAX_LAMPS, slotPos, type Lamp } from './lights'
 import { api } from '../api'
 import { useSettings } from '../store/settingsStore'
 import { subscribeLamps } from '../store/lightsStore'
 import { markBrokenImage } from './brokenImages'
+import { reducedMotion } from '../ascii/runner'
 
 /** Akkubetrieb aus dem Main-Prozess (Electron powerMonitor) – zuverlässiger als navigator.getBattery */
 export function useOnBattery(): boolean {
@@ -69,10 +70,22 @@ export function RainCanvas({ scene, customImage, intensity, blur, paused }: Prop
   const wake = useRef<(resize?: boolean) => void>(() => {})
   /** Lichter gegenüber – Sessions als Fenster in der Szene */
   const lamps = useRef<Lamp[]>([])
+  /** „Animationen aus“ in Windows: die Lichter leuchten ruhig, auch außerhalb des Sparmodus */
+  const reduced = useRef(reducedMotion())
 
   // Änderungen an Stärke/Beschlag/Pause → einmal neu zeichnen; Sparmodus ändert die Auflösung
   useEffect(() => wake.current(), [intensity, blur, paused])
   useEffect(() => wake.current(true), [saver])
+  useEffect(() => {
+    if (typeof matchMedia === 'undefined') return
+    const mq = matchMedia('(prefers-reduced-motion: reduce)')
+    const on = (): void => {
+      reduced.current = mq.matches
+      wake.current()
+    }
+    mq.addEventListener('change', on)
+    return () => mq.removeEventListener('change', on)
+  }, [])
   useEffect(
     () =>
       subscribeLamps((list) => {
@@ -180,7 +193,7 @@ export function RainCanvas({ scene, customImage, intensity, blur, paused }: Prop
       const n = Math.min(list.length, MAX_LAMPS)
       for (let i = 0; i < n; i++) {
         const pos = slotPos(list[i].slot)
-        const look = lampLook(list[i].status, now / 1000, !p.saver, list[i].slot * 1.3)
+        const look = lampLook(list[i].status, now / 1000, lampsMove(p.saver, reduced.current), list[i].slot * 1.3)
         lampBuf.set([pos.x, pos.y, look.intensity, look.spill], i * 4)
         colBuf.set(look.rgb, i * 3)
       }
@@ -194,7 +207,7 @@ export function RainCanvas({ scene, customImage, intensity, blur, paused }: Prop
     const frame = (now: number): void => {
       raf = 0
       const p = params.current
-      const interval = frameInterval({ paused: !!p.paused, idle: document.hidden || !document.hasFocus(), saver: p.saver, rain: p.intensity, lamps: lampsAnimate(lamps.current) })
+      const interval = frameInterval({ paused: !!p.paused, idle: document.hidden || !document.hasFocus(), saver: p.saver, rain: p.intensity, lamps: lampsMove(p.saver, reduced.current) && lampsAnimate(lamps.current) })
       if (interval === null) {
         // Pausiert: nur ein Standbild, keine laufende Schleife
         if (dirty) draw(now)

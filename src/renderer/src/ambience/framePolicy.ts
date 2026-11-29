@@ -44,3 +44,8 @@ export function saverActive(mode: EnergySaver | undefined, onBattery: boolean): 
 export function canvasDpr(saver: boolean, devicePixelRatio: number): number {
   return saver ? 1 : Math.min(devicePixelRatio || 1, 1.5)
 }
+
+/** Dürfen die Session-Lichter pulsieren und flackern? Nicht im Sparmodus und nicht bei „Animationen aus“ (Windows) */
+export function lampsMove(saver: boolean, reducedMotion: boolean): boolean {
+  return !saver && !reducedMotion
+}

@@ -1,7 +1,7 @@
 // „Lichter gegenüber“ und der Ausblick: welche Session an welchem Fenster leuchtet, ob der Ausblick offen ist.
 import { useMemo } from 'react'
 import { create } from 'zustand'
-import { assignSlots, lampsOf, type Lamp } from '../ambience/lights'
+import { assignSlots, initialLamp, lampsOf, type Lamp } from '../ambience/lights'
 import { useSessions } from './sessionStore'
 import { useSettings } from './settingsStore'
 import { useWorkflow } from './workflowStore'
@@ -21,7 +21,9 @@ export const useLights = create<LightsState>((set) => ({
   slots: {},
   outlook: false,
   selected: null,
-  setOutlook: (on) => set({ outlook: on, selected: null }),
+  // beim Öffnen ist schon ein Licht gewählt (wer am längsten wartet), damit Strg+Tab, Enter gleich etwas tut
+  setOutlook: (on) =>
+    set((s) => ({ outlook: on, selected: on ? initialLamp(lampsOf(useSessions.getState().sessions, useWorkflow.getState().sessions, s.slots)) : null })),
   select: (id) => set({ selected: id })
 }))
 
