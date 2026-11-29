@@ -9,6 +9,8 @@ import { HOTSPOT_TOP, countCommits, hotspotArgs, topHotspots, type Hotspot } fro
 
 const MAX_OUT = 8 * 1024 * 1024
 const HOT_CACHE_MS = 5 * 60_000
+/** so lange gilt die gemerkte origin-Adresse (neu eingetragene Remotes per Terminal erscheinen spätestens danach) */
+const REMOTE_TTL_MS = 60_000
 const DIFF_MAX = 400_000
 const FILE_MAX = 300_000
 const LOGIN_TIMEOUT_MS = 15 * 60_000
@@ -90,6 +92,8 @@ export class GitService {
   private bins: Partial<Record<Tool, string | null>> = {}
   private login: ChildProcess | null = null
   private hotCache = new Map<string, { at: number; list: Hotspot[] }>()
+  /** origin-Adresse je Ordner – ändert sich fast nie, spart bei jeder Status-Abfrage einen git-Start (~70 ms unter Windows) */
+  private remotes = new Map<string, { at: number; url: string | null }>()
 
   constructor(private d: GitDeps = {}) {
     this.run = d.run ?? defaultRunner
@@ -215,9 +219,17 @@ export class GitService {
       throw new Error(cleanGitError(r.stderr))
     }
     const st = parseStatus(r.stdout)
-    const remote = await this.run(git, ['remote', 'get-url', 'origin'], { cwd })
-    const remoteUrl = remote.code === 0 ? remote.stdout.trim() || null : null
+    const remoteUrl = await this.remoteUrl(git, cwd)
     return { ...st, remoteUrl, webUrl: webUrl(remoteUrl) }
+  }
+
+  private async remoteUrl(git: string, cwd: string): Promise<string | null> {
+    const hit = this.remotes.get(cwd)
+    if (hit && Date.now() - hit.at < REMOTE_TTL_MS) return hit.url
+    const r = await this.run(git, ['remote', 'get-url', 'origin'], { cwd })
+    const url = r.code === 0 ? r.stdout.trim() || null : null
+    this.remotes.set(cwd, { at: Date.now(), url })
+    return url
   }
 
   async diff(cwd: string, rel: string, staged: boolean, untracked: boolean): Promise<string> {
@@ -360,6 +372,7 @@ export class GitService {
     const repo = name.trim().replace(/[^A-Za-z0-9._-]+/g, '-').replace(/^-+|-+$/g, '')
     if (!repo) throw new Error(t('Ungültiger Repo-Name'))
     const r = await this.run(gh, ['repo', 'create', repo, priv ? '--private' : '--public', '--source', '.', '--remote', 'origin', '--push'], { cwd, timeout: 180_000 })
+    this.remotes.delete(cwd)
     if (r.code !== 0) {
       const msg = cleanGitError(r.stderr || r.stdout) || t('GitHub-Repo konnte nicht angelegt werden')
       throw new Error(/gh auth login|not logged in/i.test(r.stderr) || AUTH_RE.test(r.stderr) ? AUTH_MARK + msg : msg)

@@ -14,7 +14,9 @@ import { Icon } from './icons'
 import { LimitChip } from '../terminal/TermStatus'
 import { t, tn } from '../../../shared/i18n'
 
-const POLL_MS = 5000
+/** Git-Status: oft, solange Claude Dateien ändern kann – sonst selten (jede Abfrage startet git, ~80 ms unter Windows) */
+const POLL_BUSY_MS = 5000
+const POLL_IDLE_MS = 30_000
 /** wichtigster Zustand zuerst: wartet > Fehler > arbeitet > fertig > ruhig */
 const RANK: SessionStatus[] = ['waiting', 'error', 'working', 'done', 'idle']
 
@@ -37,6 +39,8 @@ export function StatusBar(): React.JSX.Element {
     void api.projects.list().then(setProjects)
   }, [sessions.length, top])
 
+  const busy = statusKey.split(',').includes('working')
+  // Neu laden bei jedem Statuswechsel (z. B. Claude fertig → Änderungen sofort sichtbar), beim Zurückkommen ins Fenster und im Takt
   useEffect(() => {
     if (!projectId) return setGit(null)
     let alive = true
@@ -48,12 +52,16 @@ export function StatusBar(): React.JSX.Element {
         .catch(() => alive && setGit(null))
     }
     load()
-    const timer = setInterval(load, POLL_MS)
+    const timer = setInterval(load, busy ? POLL_BUSY_MS : POLL_IDLE_MS)
+    window.addEventListener('focus', load)
+    document.addEventListener('visibilitychange', load)
     return () => {
       alive = false
       clearInterval(timer)
+      window.removeEventListener('focus', load)
+      document.removeEventListener('visibilitychange', load)
     }
-  }, [projectId])
+  }, [projectId, busy, statusKey])
 
   const statuses = statusKey ? (statusKey.split(',') as SessionStatus[]) : []
   const lead = RANK.find((r) => statuses.includes(r)) ?? 'idle'
