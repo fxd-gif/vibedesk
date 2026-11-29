@@ -455,6 +455,10 @@ const dict: Record<string, string> = {
   'Claude baut dir kleine Fenster für das, was du gerade brauchst – z. B. alle offenen Todos auf einen Blick.': 'Claude builds small windows for whatever you need right now – e.g. all open todos at a glance.',
   'Werkzeug-Fenster mit Claude bauen …': 'Build a tool window with Claude …',
   'Ein kleines Fenster für genau deine Aufgabe': 'A small window for exactly your task',
+  // Terminal-Weg in der Diagnose
+  'Terminal-Weg': 'Terminal path',
+  'Rust-Host (vibedesk-ptyd)': 'Rust host (vibedesk-ptyd)',
+  'node-pty (Rückfall: Host nicht erreichbar)': 'node-pty (fallback: host unavailable)',
 }
 
 export default dict

@@ -64,6 +64,7 @@ import type { ApplyResult, Checkpoint, MergeFileView, MergeOverview, MergeResult
 import type { PlanLimits } from './limits'
 import type { DevScript } from './devScript'
 import type { DiagnosticsInfo } from './diagnostics'
+import type { TerminalState } from './terminalWay'
 import type { CustomTheme, DeskCommand } from './desk'
 import type { SessionHandoff } from './handoff'
 import type { CompanionDevice, CompanionPairing, CompanionSettings, CompanionSnapshot, CompanionStatus, PromptTarget, TermChunk, TermQuery } from './companion'
@@ -484,6 +485,8 @@ export interface VibedeskApi {
     info(): Promise<AppInfo>
     /** Diagnose: Versionen, Hook-Server, Module, Speicher und Ende des Fehlerprotokolls */
     diagnostics(): Promise<DiagnosticsInfo>
+    /** Terminal-Weg: beim Start gewählt (Rust-Host oder node-pty) und gerade wirklich laufend */
+    terminalWay(): Promise<TerminalState>
     /** Kein Standby (Bildschirm darf aus), solange VibeDesk nach dem Limit von selbst weitermachen will */
     keepAwake(on: boolean): void
     /** Windows-Spracheingabe (Win+H) öffnen – schreibt ins fokussierte Feld */

@@ -454,6 +454,10 @@ const dict: Record<string, string> = {
   'Unbekannte Anfrage': 'Unknown request',
   'Das Werkzeug-Fenster „{name}“ (id {id}) meldet einen Fehler: {error}\nSieh dir den Code mit desk_app_code an, behebe den Fehler mit desk_app_create (id angeben) und prüfe es mit desk_app_snapshot.': 'The tool window "{name}" (id {id}) reports an error: {error}\nLook at the code with desk_app_code, fix it with desk_app_create (pass the id) and check it with desk_app_snapshot.',
   'Claude reparieren lassen': 'Let Claude fix it',
+  // Terminal-Host (Beta)
+  'Sessions überleben Updates und Abstürze (Beta)': 'Sessions survive updates and crashes (beta)',
+  'Terminals laufen in einem kleinen eigenen Programm.': 'Terminals run in a small program of their own.',
+  'Gilt ab dem nächsten Start': 'Applies from the next start',
 }
 
 export default dict

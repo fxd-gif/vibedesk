@@ -5,6 +5,7 @@ import os from 'os'
 import { join } from 'path'
 import { bugReportUrl, scrubPaths } from '../shared/bugReport'
 import { logTail, type DiagnosticsInfo, type GhState } from '../shared/diagnostics'
+import type { TerminalState } from '../shared/terminalWay'
 import type { GitTools } from '../shared/git'
 import type { AppInfo, Settings } from '../shared/types'
 import { systemNodeVersion } from './toolSetup'
@@ -81,6 +82,8 @@ export interface DiagnosticsDeps {
   /** Version der Rust-Brücke, null = JS-Weg */
   bridge(): string | null
   sessions(): number
+  /** Terminal-Weg: beim Start gewählt und gerade wirklich laufend */
+  terminal(): TerminalState
   settings(): Settings
 }
 
@@ -98,6 +101,7 @@ export function registerDiagnosticsIpc(d: DiagnosticsDeps): void {
       cpu: Math.round(m.reduce((sum, x) => sum + (x.cpu?.percentCPUUsage ?? 0), 0))
     }
   })
+  ipcMain.handle('app:terminalWay', (): TerminalState => d.terminal())
   ipcMain.handle('app:diagnostics', async (): Promise<DiagnosticsInfo> => {
     const [claude, systemNode, tools] = await Promise.all([d.claudeVersion(), systemNodeVersion(), within(d.gitTools(), 8000)])
     const s = d.settings()
@@ -118,6 +122,7 @@ export function registerDiagnosticsIpc(d: DiagnosticsDeps): void {
       },
       hooks: d.hooks(),
       sessions: d.sessions(),
+      terminal: d.terminal(),
       brainOn: s.brainOn,
       companionOn: !!s.companion?.enabled,
       memoryMb: Math.round(kb / 1024),

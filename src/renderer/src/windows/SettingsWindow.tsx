@@ -1,6 +1,8 @@
 // Einstellungen an einem Ort: Allgemein, Ansicht (Erfahrung, Aufbau, Module, Inspector-Tabs), Mitteilungen, Terminal und Updates.
+import { useEffect, useState } from 'react'
 import { create } from 'zustand'
 import type { LayoutTheme, PanelId } from '../../../shared/types'
+import { restartPending, type TerminalMode } from '../../../shared/terminalWay'
 import { t, type LangSetting } from '../../../shared/i18n'
 import { useSettings } from '../store/settingsStore'
 import { Toggle } from '../desktop/Toggle'
@@ -229,6 +231,33 @@ function Updates(): React.JSX.Element | null {
   )
 }
 
+/** Terminal-Host (Beta): ganz unten im Terminal-Tab, ruhig – der Modus wird beim Start gewählt, daher der Hinweis */
+function TerminalHost(): React.JSX.Element | null {
+  const s = useSettings((x) => x.s)
+  const set = useSettings((x) => x.set)
+  const [started, setStarted] = useState<TerminalMode | null>(null)
+  useEffect(() => {
+    void api.app
+      .terminalWay()
+      .then((w) => setStarted(w.started))
+      .catch(() => undefined)
+  }, [])
+  if (!s) return null
+  const on = s.ptyHost === 'native'
+  return (
+    <div className="settings-beta">
+      <Row label={t('Sessions überleben Updates und Abstürze (Beta)')} hint={t('Terminals laufen in einem kleinen eigenen Programm.')}>
+        <Toggle on={on} onChange={(v) => set({ ptyHost: v ? 'native' : 'node' })} label={t('Sessions überleben Updates und Abstürze (Beta)')} />
+      </Row>
+      {started && restartPending(s.ptyHost, started) && (
+        <p className="dim tiny settings-beta-note" role="status" data-testid="settings-pty-note">
+          {t('Gilt ab dem nächsten Start')}
+        </p>
+      )}
+    </div>
+  )
+}
+
 export function SettingsWindow(): React.JSX.Element {
   const tab = useSettingsUi((s) => s.tab)
   return (
@@ -248,6 +277,7 @@ export function SettingsWindow(): React.JSX.Element {
         {tab === 'terminal' && (
           <div className="settings-term">
             <TermSettingsFields />
+            <TerminalHost />
           </div>
         )}
       </div>

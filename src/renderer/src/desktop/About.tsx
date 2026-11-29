@@ -4,6 +4,7 @@ import { create } from 'zustand'
 import { api } from '../api'
 import { REPO_URL } from '../../../shared/bugReport'
 import { diagnosticsReport, saverOn, type DiagnosticsInfo, type GhState } from '../../../shared/diagnostics'
+import { terminalWay, type TerminalWay } from '../../../shared/terminalWay'
 import type { AppInfo } from '../../../shared/types'
 import { t } from '../../../shared/i18n'
 import { useLounge } from '../store/loungeStore'
@@ -20,6 +21,11 @@ function ghLabel(g: GhState): string {
   if (g === 'loggedOut') return t('nicht angemeldet')
   if (g === 'missing') return t('nicht gefunden')
   return t('unbekannt')
+}
+
+function wayLabel(w: TerminalWay): string {
+  if (w === 'rust') return t('Rust-Host (vibedesk-ptyd)')
+  return w === 'fallback' ? t('node-pty (Rückfall: Host nicht erreichbar)') : 'node-pty'
 }
 
 function agoLabel(ts: number | null): string {
@@ -71,6 +77,12 @@ function Diagnostics(): React.JSX.Element {
         <dd>{t('{n} seit Start · letztes {ago}', { n: d.hooks.events, ago: agoLabel(d.hooks.lastEventAt) })}</dd>
         <dt>Sessions</dt>
         <dd>{d.sessions}</dd>
+        {d.terminal && (
+          <>
+            <dt>{t('Terminal-Weg')}</dt>
+            <dd data-testid="about-terminal-way">{wayLabel(terminalWay(d.terminal))}</dd>
+          </>
+        )}
         <dt>{t('Module')}</dt>
         <dd>{`${t('Gehirn')} ${onOff(d.brainOn)} · ${t('Handy-Begleiter')} ${onOff(d.companionOn)} · ${t('Vibe-Lounge')} ${onOff(lounge)}`}</dd>
         <dt>{t('Arbeitsspeicher')}</dt>

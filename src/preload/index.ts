@@ -44,6 +44,7 @@ const api: VibedeskApi = {
     openLog: () => ipcRenderer.send('app:openLog'),
     info: () => ipcRenderer.invoke('app:info'),
     diagnostics: () => ipcRenderer.invoke('app:diagnostics'),
+    terminalWay: () => ipcRenderer.invoke('app:terminalWay'),
     keepAwake: (on) => ipcRenderer.send('app:keepAwake', on),
     dictate: () => ipcRenderer.invoke('app:dictate'),
     metrics: () => ipcRenderer.invoke('app:metrics')

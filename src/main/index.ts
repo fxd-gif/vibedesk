@@ -198,8 +198,9 @@ app.whenReady().then(async () => {
   // VIBEDESK_PTY=native; startet der Host nicht oder bricht er weg, laufen Terminals wie bisher über node-pty.
   const nodeSpawn: SpawnFn = (file, args, o) => pty.spawn(file, args, { name: 'xterm-256color', cwd: o.cwd, env: o.env, cols: o.cols, rows: o.rows })
   let ptyHost: PtyHost | null = null
+  const ptyStarted = ptyMode(process.env.VIBEDESK_PTY, settings.get().ptyHost)
   const ptyHostReady =
-    ptyMode(process.env.VIBEDESK_PTY, settings.get().ptyHost) === 'native'
+    ptyStarted === 'native'
       ? PtyHost.open({
           source: join(app.isPackaged ? process.resourcesPath : join(app.getAppPath(), 'resources'), 'bin', PTYD_FILE),
           binDir: join(userData, 'bin'),
@@ -520,6 +521,7 @@ app.whenReady().then(async () => {
     hooks: () => hookServer.stats(),
     bridge: () => bridge?.version ?? null,
     sessions: () => sessions.list().length,
+    terminal: () => ({ started: ptyStarted, running: ptyHost?.connection ? 'native' : 'node' }),
     settings: () => settings.get()
   })
   const output = new OutputBatcher((id, d) => send('session:data', id, d))

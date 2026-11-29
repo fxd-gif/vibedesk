@@ -1,5 +1,6 @@
 // Diagnose: was Main über den Zustand von VibeDesk sammelt, und daraus ein Bericht zum Kopieren ins Issue.
 import { scrubPaths } from './bugReport'
+import { terminalWayReport, type TerminalState } from './terminalWay'
 import type { EnergySaver } from './types'
 
 /** GitHub-CLI: fehlt, installiert ohne Anmeldung, angemeldet – oder Prüfung dauerte zu lange */
@@ -29,6 +30,8 @@ export interface DiagnosticsInfo {
     lastEventAt: number | null
   }
   sessions: number
+  /** welcher Terminal-Weg läuft (Rust-Host oder node-pty) */
+  terminal?: TerminalState
   brainOn: boolean
   companionOn: boolean
   /** Arbeitsspeicher aller VibeDesk-Prozesse in MB */
@@ -92,6 +95,7 @@ export function diagnosticsReport(d: DiagnosticsInfo, lounge: boolean, now = Dat
     `- ${d.hooks.running ? `läuft auf Port ${d.hooks.port}` : 'läuft nicht'}`,
     `- ${d.hooks.events} Ereignisse seit Start, letztes ${ago(d.hooks.lastEventAt, now)}`,
     `- ${d.sessions} laufende Sessions`,
+    ...(d.terminal ? [`- Terminal ${terminalWayReport(d.terminal)}`] : []),
     '',
     '**Module**',
     `- Gehirn-MCP ${onOff(d.brainOn)} · Handy-Begleiter ${onOff(d.companionOn)} · Lounge ${onOff(lounge)}`,

@@ -5,6 +5,10 @@
 .settings-win .nset-row > span:first-child { min-width: 0; }
 .settings-win .nset { padding: 0 2px 8px; }
 .settings-term { display: flex; flex-direction: column; gap: 10px; padding: 8px 2px; font-size: 12.5px; }
+/* Beta-Schalter am Ende des Terminal-Tabs: leise, mit feiner Linie davor */
+.settings-beta { margin-top: 8px; padding-top: 6px; border-top: 1px solid var(--line); }
+.settings-beta .nset-row { padding: 4px 0; }
+.settings-beta-note { margin: 0; }
 .toolbox { display: flex; flex-direction: column; gap: 10px; padding: 6px 2px 10px; }
 .toolbox-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 8px; }
 .toolbox-card { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border-radius: 10px; border: 1px solid var(--line); background: transparent; opacity: .62; transition: opacity .2s, background .2s; }
