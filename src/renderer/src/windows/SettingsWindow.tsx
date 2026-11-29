@@ -7,7 +7,7 @@ import { t, type LangSetting } from '../../../shared/i18n'
 import { useSettings } from '../store/settingsStore'
 import { Toggle } from '../desktop/Toggle'
 import { Icon } from '../desktop/icons'
-import { MODULES, SIMPLE_OFF } from '../desktop/modules'
+import { isSimpleOff, MODULES, SIMPLE_OFF } from '../desktop/modules'
 import { NotifySettingsView } from '../desktop/NotifyCenter'
 import { TermSettingsFields } from '../terminal/TermSettings'
 import { panelDef } from './panels'
@@ -109,7 +109,7 @@ function Toolbox(): React.JSX.Element | null {
   const set = useSettings((x) => x.set)
   if (!s) return null
   const off = s.modulesOff ?? []
-  const preset = !off.length ? 'all' : off.length === SIMPLE_OFF.length && SIMPLE_OFF.every((x) => off.includes(x)) ? 'simple' : null
+  const preset = !off.length ? 'all' : isSimpleOff(off) ? 'simple' : null
   const toggle = (id: PanelId, on: boolean): void => set({ modulesOff: on ? off.filter((x) => x !== id) : [...off, id] })
   const exp = s.experience ?? ''
   const tabsOff = s.inspectorTabsOff ?? []

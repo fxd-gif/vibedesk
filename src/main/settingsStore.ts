@@ -125,8 +125,14 @@ export class SettingsStore {
     // Zeichenregen ist Standard: unbekannte Szenen fallen darauf zurück, die alte Standard-Szene „Stadt“ wird einmal umgestellt
     const raw = stored && typeof stored === 'object' ? stored : {}
     Object.assign(this.value, migrateScene(raw))
-    // die Umstellung gleich festhalten – sonst erst beim nächsten Speichern
-    if (raw.asciiDefault !== true && raw.scene === OLD_DEFAULT_SCENE) writeJsonAtomic(file, this.value)
+    // die Umstellung gleich festhalten – scheitert das (Datei schreibgeschützt), bleibt sie im Speicher und kommt beim nächsten set() mit
+    if (raw.asciiDefault !== true && raw.scene === OLD_DEFAULT_SCENE) {
+      try {
+        writeJsonAtomic(file, this.value)
+      } catch (err) {
+        console.error('[settings] Umstellung auf Zeichenregen nicht gespeichert', err)
+      }
+    }
   }
 
   get(): Settings {

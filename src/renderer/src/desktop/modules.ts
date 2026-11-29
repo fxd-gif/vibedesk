@@ -7,6 +7,12 @@ export const MODULES: PanelId[] = ['brain', 'merge', 'prompts', 'skills', 'addon
 /** „Einfach“ beim ersten Start: nur der Kern plus Gehirn, Merge Studio, Prompts und Skills */
 export const SIMPLE_OFF: PanelId[] = ['addons', 'companion', 'lounge', 'discord', 'streamer']
 
+/** Entspricht die Liste genau dem Einsteiger-Satz SIMPLE_OFF (Reihenfolge egal)? */
+export function isSimpleOff(off: readonly string[] | undefined): boolean {
+  const o = off ?? []
+  return o.length === SIMPLE_OFF.length && SIMPLE_OFF.every((x) => o.includes(x))
+}
+
 export const isModule = (id: string): boolean => (MODULES as string[]).includes(id)
 
 /** Ist ein Fenster sichtbar erlaubt? Kern-Fenster immer. */

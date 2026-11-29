@@ -162,6 +162,7 @@ const dict: Record<string, string> = {
   '{status} · Context {context}': '{status} · Context {context}',
   'Hört Regen & Lofi': 'Listening to rain & lofi',
   'Bereitet sich vor …': 'Getting ready …',
+  'Bereitet sich vor … || {streak}': 'Getting ready … || {streak}',
   'Minimal': 'Minimal',
   'Fokus': 'Focus',
   'Runde läuft – bitte nicht stören': 'Round in progress – please don’t disturb',

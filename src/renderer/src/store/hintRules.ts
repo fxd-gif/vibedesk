@@ -1,6 +1,7 @@
 // Wann welcher leise Tipp passt – reine Regeln, die Texte und Aktionen stehen in hintStore.ts.
 import type { PanelId, Settings } from '../../../shared/types'
-import { moduleOn } from '../desktop/modules'
+import { isSimpleOff, moduleOn } from '../desktop/modules'
+import { presenceCustomized } from '../../../shared/presence'
 
 export type HintId = 'merge' | 'calm' | 'git' | 'scene' | 'toolbox'
 
@@ -35,11 +36,19 @@ export function nextHint(c: HintCtx, seen: readonly string[]): HintId | null {
 
 /** Merker in `hintsSeen`: die Discord-Frage kam schon (einmal pro Installation) */
 export const DISCORD_ASK = 'discord-ask'
+/** alter Discord-Tipp aus 2.0 – wer ihn gesehen hat, wird nicht noch einmal gefragt */
+export const DISCORD_OLD_HINT = 'discord'
 /** so viele fertige Claude-Runden seit dem Start, bevor gefragt wird */
 export const DISCORD_ASK_AFTER_DONE = 3
 
+export type DiscordAskSettings = Pick<Settings, 'onboarded' | 'hintsSeen' | 'modulesOff'> & {
+  discord: Settings['discord']
+  streamer: Pick<Settings['streamer'], 'enabled'>
+  notify: Pick<Settings['notify'], 'toasts'>
+}
+
 export interface DiscordAskCtx {
-  settings: Pick<Settings, 'onboarded' | 'hintsSeen'> & { discord: Pick<Settings['discord'], 'enabled'>; streamer: Pick<Settings['streamer'], 'enabled'> }
+  settings: DiscordAskSettings
   /** fertige Claude-Runden seit dem Start */
   done: number
   /** Fokus-Runde läuft oder Zen-Modus an */
@@ -53,6 +62,25 @@ export interface DiscordAskCtx {
 }
 
 /**
+ * Gründe aus den Einstellungen, nie zu fragen: schon an, schon gefragt (oder in 2.0 den alten Tipp gesehen),
+ * Discord gezielt aus dem Werkzeugkasten genommen, Discord schon eingerichtet oder Karten ganz aus.
+ * Gilt für die Regel und noch einmal direkt vor der Karte (askDiscord).
+ */
+export function discordAskBlocked(s: Pick<DiscordAskSettings, 'hintsSeen' | 'modulesOff' | 'discord'> & { notify?: Pick<Settings['notify'], 'toasts'> }): boolean {
+  const seen = s.hintsSeen ?? []
+  const off = s.modulesOff ?? []
+  return (
+    s.discord.enabled ||
+    seen.includes(DISCORD_ASK) ||
+    seen.includes(DISCORD_OLD_HINT) ||
+    // Einsteiger-Satz blendet Discord nur von selbst aus – jede andere Liste mit Discord heißt: bewusst entfernt
+    (off.includes('discord') && !isSimpleOff(off)) ||
+    presenceCustomized(s.discord) ||
+    s.notify?.toasts === false
+  )
+}
+
+/**
  * Einmalige Frage „Discord-Anzeige einschalten?“ – kein Tipp, gilt deshalb auch bei ausgeschalteten Tipps.
  * Ob Discord überhaupt läuft, prüft der Aufrufer erst danach (asynchron).
  */
@@ -60,8 +88,7 @@ export function shouldAskDiscord(c: DiscordAskCtx): boolean {
   const s = c.settings
   return (
     s.onboarded &&
-    !s.discord.enabled &&
-    !(s.hintsSeen ?? []).includes(DISCORD_ASK) &&
+    !discordAskBlocked(s) &&
     c.done >= DISCORD_ASK_AFTER_DONE &&
     !s.streamer.enabled &&
     !c.busy &&
@@ -69,6 +96,12 @@ export function shouldAskDiscord(c: DiscordAskCtx): boolean {
     c.sinceStart >= HINT_WARMUP_MS &&
     c.sinceLast >= HINT_GAP_MS
   )
+}
+
+/** Discord-Schalter benutzt (egal wohin): danach nie mehr fragen */
+export function discordAskSeen(seen: readonly string[] | undefined): string[] | null {
+  const list = seen ?? []
+  return list.includes(DISCORD_ASK) ? null : [...list, DISCORD_ASK]
 }
 
 /** „Ja, zeigen“: Anzeige an, ohne Projektnamen, und das Discord-Fenster wieder auffindbar machen */

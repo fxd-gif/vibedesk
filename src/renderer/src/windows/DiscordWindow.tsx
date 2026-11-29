@@ -2,7 +2,8 @@ import { useEffect, useRef, useState } from 'react'
 import { Icon } from '../desktop/icons'
 import { collectVars, useDiscord } from '../store/discordStore'
 import { useSettings } from '../store/settingsStore'
-import { DEFAULT_CLIENT_ID, PLACEHOLDERS, presencePresets, renderPresence, type PresenceConfig } from '../../../shared/presence'
+import { DEFAULT_CLIENT_ID, PLACEHOLDERS, presencePresets, presenceText, renderPresence, type PresenceConfig, type PresenceTextKey } from '../../../shared/presence'
+import { discordAskSeen } from '../store/hintRules'
 import { isWebhookUrl, testEmbed, type WebhookSettings } from '../../../shared/webhook'
 import { api } from '../api'
 import { sendRecap } from '../store/webhookStore'
@@ -214,13 +215,19 @@ export function DiscordWindow(): React.JSX.Element | null {
 
   if (!s || !cfg) return null
   const set = (patch: Partial<PresenceConfig>): void => setSettings({ discord: { ...cfg, ...patch } })
-  const textField = (key: 'details' | 'state' | 'idleDetails' | 'idleState' | 'largeText' | 'smallText', label: string) => (
-    <Field label={label} value={cfg[key]} onChange={(v) => set({ [key]: v })} onFocus={(el) => (lastField.current = { el, key })} testid={`dc-${key}`} />
+  // mitgelieferte Texte in der App-Sprache zeigen – wie in der Vorschau und auf Discord
+  const textField = (key: PresenceTextKey, label: string) => (
+    <Field label={label} value={presenceText(cfg[key])} onChange={(v) => set({ [key]: v })} onFocus={(el) => (lastField.current = { el, key })} testid={`dc-${key}`} />
   )
+  // wer den Schalter selbst benutzt hat, bekommt die einmalige Discord-Frage nie mehr
+  const toggleEnabled = (): void => {
+    const seen = discordAskSeen(s.hintsSeen)
+    setSettings({ discord: { ...cfg, enabled: !cfg.enabled }, ...(seen ? { hintsSeen: seen } : {}) })
+  }
   const insert = (ph: string): void => {
     const f = lastField.current
-    const key = (f?.key ?? 'details') as 'details'
-    const cur = String(cfg[key] ?? '')
+    const key = (f?.key ?? 'details') as PresenceTextKey
+    const cur = presenceText(String(cfg[key] ?? ''))
     const pos = f?.el.selectionStart ?? cur.length
     set({ [key]: cur.slice(0, pos) + `{${ph}}` + cur.slice(pos) })
     setTimeout(() => f?.el.focus(), 0)
@@ -240,7 +247,7 @@ export function DiscordWindow(): React.JSX.Element | null {
       <div className="dc-form">
         <div className="row between">
           <div className="row">
-            <button className={`toggle${cfg.enabled ? ' on' : ''}`} role="switch" aria-checked={cfg.enabled} onClick={() => set({ enabled: !cfg.enabled })} data-testid="dc-enable">
+            <button className={`toggle${cfg.enabled ? ' on' : ''}`} role="switch" aria-checked={cfg.enabled} onClick={toggleEnabled} data-testid="dc-enable">
               <i />
             </button>
             <b>Rich Presence</b>

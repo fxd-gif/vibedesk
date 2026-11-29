@@ -138,22 +138,60 @@ export const DEFAULT_PRESENCE: PresenceConfig = {
   promoButton: true
 }
 
-/** Vorlagen fürs Discord-Fenster – als Funktion, damit sie in der gewählten Sprache entstehen */
+/** Felder mit Texten, die Discord anzeigt */
+export type PresenceTextKey = 'details' | 'state' | 'idleDetails' | 'idleState' | 'largeText' | 'smallText'
+
+/**
+ * Mitgelieferte Texte (Standard und Vorlagen-Knöpfe) stehen auf Deutsch in den Einstellungen und erscheinen
+ * beim Anzeigen in der App-Sprache. Literale t()-Aufrufe, damit der Übersetzungs-Wächter (tests/i18n.test.ts) sie findet.
+ */
+const BUILTIN_TEXT: Record<string, () => string> = {
+  'Vibecodet an {project}': () => t('Vibecodet an {project}'),
+  'Hört Regen & Lofi': () => t('Hört Regen & Lofi'),
+  'Bereitet sich vor …': () => t('Bereitet sich vor …'),
+  'Bereitet sich vor … || {streak}': () => t('Bereitet sich vor … || {streak}'),
+  'Vibecodet an {project} · {model}': () => t('Vibecodet an {project} · {model}'),
+  '{status} · Context {context}': () => t('{status} · Context {context}'),
+  Pause: () => t('Pause'),
+  'Runde läuft – bitte nicht stören': () => t('Runde läuft – bitte nicht stören'),
+  '{tokens} Tokens heute': () => t('{tokens} Tokens heute'),
+  'Vibecodet an einem Projekt': () => t('Vibecodet an einem Projekt')
+}
+
+/** Vorlage, wie sie angezeigt wird: mitgelieferte Texte in der App-Sprache, eigene genau so, wie sie geschrieben sind */
+export function presenceText(tpl: string): string {
+  return Object.prototype.hasOwnProperty.call(BUILTIN_TEXT, tpl) ? BUILTIN_TEXT[tpl]() : tpl
+}
+
+/** Weicht die Discord-Einrichtung außer im Ein/Aus-Schalter vom Standard ab? Dann hat sie schon jemand benutzt. */
+export function presenceCustomized(cfg: Partial<PresenceConfig>): boolean {
+  return (Object.keys(DEFAULT_PRESENCE) as (keyof PresenceConfig)[]).some((k) => {
+    if (k === 'enabled') return false
+    const v = cfg[k]
+    // fehlende Felder (alte Settings) gelten als Standard
+    return v !== undefined && JSON.stringify(v) !== JSON.stringify(DEFAULT_PRESENCE[k])
+  })
+}
+
+/**
+ * Vorlagen fürs Discord-Fenster. Die Texte bleiben deutsch gespeichert (wie der Standard) und folgen beim
+ * Anzeigen der App-Sprache (presenceText) – so passen Vorschau, Eingabefeld und echte Anzeige zusammen.
+ */
 export const presencePresets = (): { id: string; label: string; patch: Partial<PresenceConfig> }[] => [
   {
     id: 'live',
     label: t('Live'),
-    patch: { details: t('Vibecodet an {project}'), state: '{doing} || {task} · {progress} || {streak}', idleDetails: t('Hört Regen & Lofi'), idleState: t('Bereitet sich vor …') + ' || {streak}', timestamp: 'session', privacy: false }
+    patch: { details: 'Vibecodet an {project}', state: '{doing} || {task} · {progress} || {streak}', idleDetails: 'Hört Regen & Lofi', idleState: 'Bereitet sich vor … || {streak}', timestamp: 'session', privacy: false }
   },
   {
     id: 'detailed',
     label: t('Detailliert'),
-    patch: { details: t('Vibecodet an {project} · {model}'), state: t('{status} · Context {context}'), idleDetails: t('Hört Regen & Lofi'), idleState: t('Bereitet sich vor …'), timestamp: 'session', privacy: false }
+    patch: { details: 'Vibecodet an {project} · {model}', state: '{status} · Context {context}', idleDetails: 'Hört Regen & Lofi', idleState: 'Bereitet sich vor …', timestamp: 'session', privacy: false }
   },
-  { id: 'minimal', label: t('Minimal'), patch: { details: 'Vibecoding', state: '{status}', idleDetails: 'Vibecoding', idleState: t('Pause'), timestamp: 'app' } },
-  { id: 'focus', label: t('Fokus'), patch: { details: '{focus} · {project}', state: t('Runde läuft – bitte nicht stören'), timestamp: 'focus' } },
-  { id: 'stats', label: t('Zahlen'), patch: { details: t('{tokens} Tokens heute'), state: '{sessions} · {cost} || {streak}', timestamp: 'app' } },
-  { id: 'private', label: t('Privat'), patch: { details: t('Vibecodet an einem Projekt'), state: '{status}', privacy: true, timestamp: 'app' } }
+  { id: 'minimal', label: t('Minimal'), patch: { details: 'Vibecoding', state: '{status}', idleDetails: 'Vibecoding', idleState: 'Pause', timestamp: 'app' } },
+  { id: 'focus', label: t('Fokus'), patch: { details: '{focus} · {project}', state: 'Runde läuft – bitte nicht stören', timestamp: 'focus' } },
+  { id: 'stats', label: t('Zahlen'), patch: { details: '{tokens} Tokens heute', state: '{sessions} · {cost} || {streak}', timestamp: 'app' } },
+  { id: 'private', label: t('Privat'), patch: { details: 'Vibecodet an einem Projekt', state: '{status}', privacy: true, timestamp: 'app' } }
 ]
 
 // label als Getter: übersetzt beim Lesen, nicht beim Import
@@ -326,20 +364,20 @@ export function renderPresence(cfg: PresenceConfig, vars: PresenceVars, now = Da
   const v: PresenceVars = cfg.privacy ? { ...vars, project: vars.project ? t('einem geheimen Projekt') : '', task: '' } : vars
   const idle = vars.sessions === 0
   const a: Activity = {}
-  const details = fit(pickVariant(idle ? cfg.idleDetails : cfg.details, v, now))
-  const state = fit(pickVariant(idle ? cfg.idleState : cfg.state, v, now))
+  const details = fit(pickVariant(presenceText(idle ? cfg.idleDetails : cfg.details), v, now))
+  const state = fit(pickVariant(presenceText(idle ? cfg.idleState : cfg.state), v, now))
   if (details) a.details = details
   if (state) a.state = state
 
   const assets: NonNullable<Activity['assets']> = {}
   const large = cfg.largeImage.trim()
   if (large.toLowerCase() !== 'none') assets.large_image = large || DEFAULT_LARGE_IMAGE
-  const lt = fit(pickVariant(cfg.largeText, v, now))
+  const lt = fit(pickVariant(presenceText(cfg.largeText), v, now))
   if (lt) assets.large_text = lt
   const iconKey = cfg.statusIcons && !cfg.smallImage.trim() ? vars.statusKey : ''
   if (cfg.smallImage.trim()) assets.small_image = cfg.smallImage.trim()
   else if (iconKey) assets.small_image = statusIconUrl(iconKey)
-  const st = fit(pickVariant(cfg.smallText, v, now)) ?? (iconKey ? fit(STATUS_ICON_TEXT[iconKey]) : undefined)
+  const st = fit(pickVariant(presenceText(cfg.smallText), v, now)) ?? (iconKey ? fit(STATUS_ICON_TEXT[iconKey]) : undefined)
   if (st) assets.small_text = st
   if (Object.keys(assets).length) a.assets = assets
 

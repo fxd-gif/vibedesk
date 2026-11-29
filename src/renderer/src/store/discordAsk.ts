@@ -3,13 +3,14 @@ import { t } from '../../../shared/i18n'
 import { api } from '../api'
 import { inform } from './notifyStore'
 import { useSettings } from './settingsStore'
-import { DISCORD_ASK, discordAskPatch } from './hintRules'
+import { DISCORD_ASK, discordAskBlocked, discordAskPatch } from './hintRules'
 
 /** Läuft Discord, Frage zeigen und als gesehen merken. true = Karte ist da. */
 export async function askDiscord(): Promise<boolean> {
   const running = await api.discord.running().catch(() => false)
   const s = useSettings.getState().s
-  if (!running || !s || s.discord.enabled || (s.hintsSeen ?? []).includes(DISCORD_ASK)) return false
+  // Einstellungen können sich während der Prüfung geändert haben – dieselben Ausschlussgründe wie die Regel
+  if (!running || !s || discordAskBlocked(s)) return false
   useSettings.getState().set({ hintsSeen: [...(s.hintsSeen ?? []), DISCORD_ASK] })
   inform(
     t('Auf Discord zeigen, dass du vibecodest?'),
