@@ -30,6 +30,7 @@ import { BRIDGE_FILE, prepareBridge } from './nativeBridge'
 import { bridgeRunsHooks, type NativeBridge } from './hookSettings'
 import { DiscordRpc, fetchAppInfo, type DiscordStatus } from './discord/rpc'
 import { postWebhook, shouldSend, type WebhookKind } from './discord/webhook'
+import { discordRunning } from './discord/running'
 import { setupUpdater } from './updater'
 import { showInstallBridge, SplashWindow } from './splashWindow'
 import { createSplashGate, splashView } from './splashGate'
@@ -600,6 +601,7 @@ app.whenReady().then(async () => {
   ipcMain.on('discord:configure', (_e, enabled: boolean, clientId: string) => discord.configure(enabled, clientId))
   ipcMain.on('discord:setActivity', (_e, a) => discord.setActivity(a))
   ipcMain.handle('discord:status', () => discordStatus)
+  ipcMain.handle('discord:running', () => discordRunning())
   ipcMain.handle('discord:appInfo', (_e, clientId: string) => fetchAppInfo(clientId))
   // „weg“ = VibeDesk nicht im Vordergrund oder 2 Minuten keine Eingabe
   const away = (): boolean => (!mainWindow?.isFocused() && !secondScreen?.window()?.isFocused()) || powerMonitor.getSystemIdleTime() >= 120

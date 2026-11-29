@@ -10,12 +10,9 @@ import { useSettings } from './settingsStore'
 import { useUi } from './uiStore'
 import { hasEdits } from './workflowReducer'
 import { useWorkflow } from './workflowStore'
-import { nextHint, type HintId } from './hintRules'
+import { HINT_GAP_MS as GAP_MS, HINT_WARMUP_MS as WARMUP_MS, nextHint, shouldAskDiscord, type HintId } from './hintRules'
+import { askDiscord } from './discordAsk'
 
-/** Mindestabstand zwischen zwei Tipps */
-const GAP_MS = 8 * 60_000
-/** erst nach dieser Zeit seit dem Start – niemand will beim Hochfahren belehrt werden */
-const WARMUP_MS = 90_000
 const CHECK_MS = 20_000
 
 export interface Hint {
@@ -58,12 +55,6 @@ export const HINTS: Hint[] = [
     title: () => t('Es gibt noch mehr'),
     body: () => t('Handy-Begleiter, Discord, Addons und mehr schaltest du im Werkzeugkasten dazu.'),
     actions: () => [{ label: t('Werkzeugkasten'), primary: true, run: () => openSettings('toolbox') }]
-  },
-  {
-    id: 'discord',
-    title: () => t('Zeig in Discord, woran du baust'),
-    body: () => t('Mit eigenem Text, Bild und dem, was Claude gerade tut.'),
-    actions: () => [{ label: t('Discord einrichten'), primary: true, run: () => openPanel('discord') }]
   }
 ]
 
@@ -75,6 +66,9 @@ export function wireHints(): void {
   const started = Date.now()
   let last = 0
   let done = 0
+  // Discord-Frage: läuft gerade eine Prüfung, bzw. wann zuletzt ohne laufendes Discord geprüft
+  let asking = false
+  let askedAt = 0
   // Übergänge nach „fertig“ zählen
   let prev: Record<string, string> = {}
   useWorkflow.subscribe((w) => {
@@ -87,10 +81,24 @@ export function wireHints(): void {
   })
   setInterval(() => {
     const s = useSettings.getState().s
-    if (!s?.onboarded || !s.hintsOn) return
+    if (!s?.onboarded) return
     const at = Date.now()
+    const busy = useFocus.getState().state.phase === 'work' || !!useUi.getState().zen
+    const toasts = useNotify.getState().toasts.length
+    // einmalige Frage, kein Tipp – deshalb auch bei ausgeschalteten Tipps; läuft Discord nicht, erst nach dem Abstand wieder schauen
+    if (!asking && shouldAskDiscord({ settings: s, done, busy, toasts, sinceStart: at - started, sinceLast: Math.min(at - last, at - askedAt) })) {
+      asking = true
+      askedAt = at
+      void askDiscord()
+        .then((shown) => {
+          if (shown) last = Date.now()
+        })
+        .finally(() => (asking = false))
+      return
+    }
+    if (!s.hintsOn) return
     if (at - started < WARMUP_MS || at - last < GAP_MS) return
-    if (useFocus.getState().state.phase === 'work' || useNotify.getState().toasts.length || useUi.getState().zen) return
+    if (busy || toasts) return
     const ui = useUi.getState()
     const id = nextHint(
       {

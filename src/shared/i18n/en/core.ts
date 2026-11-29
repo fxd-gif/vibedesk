@@ -388,9 +388,10 @@ const dict: Record<string, string> = {
   'Atmosphäre öffnen': 'Open ambience',
   'Es gibt noch mehr': 'There’s more',
   'Handy-Begleiter, Discord, Addons und mehr schaltest du im Werkzeugkasten dazu.': 'Turn on the phone companion, Discord, addons and more in the toolbox.',
-  'Zeig in Discord, woran du baust': 'Show on Discord what you’re building',
-  'Mit eigenem Text, Bild und dem, was Claude gerade tut.': 'With your own text, image and what Claude is doing right now.',
-  'Discord einrichten': 'Set up Discord',
+  'Auf Discord zeigen, dass du vibecodest?': 'Show Discord friends you’re vibecoding?',
+  'Freunde sehen „Vibecodet an einem geheimen Projekt“ und einen Knopf zu VibeDesk. Abschalten geht jederzeit im Discord-Fenster.':
+    'Friends see “Vibecoding on a secret project” and a button to VibeDesk. Turn it off anytime in the Discord window.',
+  'Ja, zeigen': 'Yes, show it',
   '{n} Sessions sind fertig': '{n} sessions are done',
   'Zuletzt: {title}': 'Latest: {title}',
   'Einfach': 'Simple',

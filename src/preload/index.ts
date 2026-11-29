@@ -163,6 +163,7 @@ const api: VibedeskApi = {
     configure: (enabled, clientId) => ipcRenderer.send('discord:configure', enabled, clientId),
     setActivity: (a) => ipcRenderer.send('discord:setActivity', a),
     status: () => ipcRenderer.invoke('discord:status'),
+    running: () => ipcRenderer.invoke('discord:running'),
     appInfo: (clientId) => ipcRenderer.invoke('discord:appInfo', clientId),
     webhook: (kind, body) => ipcRenderer.invoke('discord:webhook', kind, body)
   },

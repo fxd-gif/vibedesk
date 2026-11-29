@@ -668,6 +668,8 @@ export interface VibedeskApi {
     configure(enabled: boolean, clientId: string): void
     setActivity(a: Activity | null): void
     status(): Promise<DiscordStatus>
+    /** läuft der Discord-Client gerade? (nur Windows, ohne Verbindung) */
+    running(): Promise<boolean>
     appInfo(clientId: string): Promise<DiscordAppInfo | null>
     webhook(kind: 'waiting' | 'recap' | 'test', body: WebhookPayload): Promise<{ ok: boolean; skipped?: boolean; error?: string }>
   }
