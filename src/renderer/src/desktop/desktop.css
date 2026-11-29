@@ -751,6 +751,9 @@ html[data-typing] .dock:not(:hover) { opacity: .28; }
 /* Sparmodus: Live-Unschärfe (backdrop-filter) kostet bei jeder Terminal-Ausgabe einen neuen Durchgang auf der GPU.
    Gemessen mit echter Claude-Session: GPU-Prozess ~20 % → ~9 % eines Kerns. Dafür etwas deckenderes Glas. */
 .app.saver .gwin, .app.saver .dock, .app.saver .sidebar, .app.saver .statusbar { backdrop-filter: none; background: rgba(var(--bg2-rgb), 0.94); }
+/* Zeichenregen: unter dem Dock nur Nacht mit feinen Zeichen – statt Live-Unschärfe (bei jedem Regenbild neu) der
+   Hauch Hintergrundfarbe, der von ihr bei 90 % deckendem Glas übrig bleibt (wie .start-card in notify.css) */
+.app.bd-ascii .dock { backdrop-filter: none; background: linear-gradient(rgba(var(--bg2-rgb), 0.9), rgba(var(--bg2-rgb), 0.9)), rgb(var(--bg-rgb)); }
 
 /* ---------- Werkzeug-Fenster (von Claude gebaut, im Sandbox-iframe) ---------- */
 /* .gwin-body ist kein Flex-Container – ohne volle Höhe bliebe das iframe bei seinen 150 px Standardhöhe */

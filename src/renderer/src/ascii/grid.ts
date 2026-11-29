@@ -1,7 +1,10 @@
 // Zeichenraster auf einem Canvas – die Engine der Website (home.js, makeGrid) als typisiertes Modul.
 // Ein Canvas pro Fläche, kein DOM-Element pro Zeichen. Jedes Zeichen wird einmal je Farbe in einen Glyphen-Atlas
-// gemalt und danach per drawImage kopiert. Block- und Rahmenzeichen werden gezeichnet statt gesetzt,
+// gemalt und danach kopiert. Block- und Rahmenzeichen werden gezeichnet statt gesetzt,
 // damit sie lückenlos aneinanderstoßen.
+// Kopiert wird per WebGL (gridGl.ts: Atlas als Textur, ein Zeichenaufruf je Bild) – ohne WebGL, nach einem dauerhaft
+// verlorenen Kontext oder mit localStorage `vibedesk.asciiGl = 0` (zum Vergleichen) wie früher per drawImage.
+import { atlasCell, GridGl, QUAD, QuadBuf, VERT } from './gridGl'
 
 export const MONO = '"JetBrains Mono", ui-monospace, Consolas, monospace'
 
@@ -41,7 +44,10 @@ export interface GridOptions {
 }
 
 export interface Grid {
+  /** das Canvas, auf dem gerade gezeichnet wird (nach einem verlorenen WebGL-Kontext ein Ersatz daneben) */
   readonly canvas: HTMLCanvasElement
+  /** womit gezeichnet wird */
+  readonly mode: 'gl' | '2d'
   cols: number
   rows: number
   /** Zellbreite/-höhe in Gerätepixeln */
@@ -66,7 +72,8 @@ export interface Grid {
   text(x: number, y: number, s: string, color: string, a?: number, max?: number): void
   /** ein Zeichen frei positioniert (Gerätepixel) über dem Raster */
   blit(c: string, color: string, a: number, px: number, py: number): void
-  /** Raster auf das Canvas bringen (löscht vorher) */
+  /** Raster auf das Canvas bringen (löscht vorher). Per WebGL landet das Bild samt folgender blit()-Aufrufe
+   *  am Ende der laufenden Aufgabe (Mikrotask) mit einem Zeichenaufruf auf dem Canvas. */
   paint(): void
   /** Zelle → Gerätepixel */
   px(x: number): number
@@ -77,6 +84,43 @@ export interface Grid {
 const live = new Set<Grid>()
 const repaints = new Map<Grid, () => void>()
 let fontsHooked = false
+/** ein Kontext kam nicht zurück: alle weiteren Raster gleich per Canvas 2D */
+let glFailed = false
+/** so lange darf ein verlorener Kontext auf seine Wiederherstellung warten */
+const RESTORE_MS = 3000
+
+/** WebGL gewünscht? localStorage `vibedesk.asciiGl = 0` erzwingt Canvas 2D (zum Vergleichen) */
+function glWanted(): boolean {
+  if (glFailed) return false
+  try {
+    return localStorage.getItem('vibedesk.asciiGl') !== '0'
+  } catch {
+    return true
+  }
+}
+
+/** Ersatz-Canvas direkt hinter dem alten (das einen WebGL-Kontext behält und keinen 2D-Kontext mehr bekommt).
+ *  Das alte bleibt im DOM, weil React es besitzt – unsichtbar, ohne Platz im Fluss, aber mit Fläche
+ *  (der Läufer beobachtet es per IntersectionObserver). */
+function swapCanvas(orig: HTMLCanvasElement): { canvas: HTMLCanvasElement; undo(): void } {
+  const c = orig.cloneNode(false) as HTMLCanvasElement
+  const st = orig.getAttribute('style')
+  const id = orig.getAttribute('data-testid')
+  orig.after(c)
+  if (getComputedStyle(orig).position === 'static') orig.style.position = 'absolute'
+  orig.style.visibility = 'hidden'
+  orig.style.pointerEvents = 'none'
+  orig.removeAttribute('data-testid')
+  return {
+    canvas: c,
+    undo() {
+      c.remove()
+      if (st === null) orig.removeAttribute('style')
+      else orig.setAttribute('style', st)
+      if (id !== null) orig.setAttribute('data-testid', id)
+    }
+  }
+}
 
 function hookFonts(): void {
   if (fontsHooked || typeof document === 'undefined' || !document.fonts) return
@@ -92,15 +136,38 @@ function hookFonts(): void {
 }
 
 export function makeGrid(canvas: HTMLCanvasElement, sizeFor: (w: number, h: number) => number, opts: GridOptions = {}): Grid {
-  const ctx = canvas.getContext('2d')!
   const atlas = document.createElement('canvas')
   const ac = atlas.getContext('2d')!
-  const slots = new Map<string, number>()
+  /** Farbe → Zeichen → Slot (ohne Schlüssel-Strings je Zelle und Bild) */
+  const slots = new Map<string, Map<string, number>>()
   let used = 0
   const maxDpr = opts.maxDpr ?? 2
 
+  // Zeichenweg: WebGL, sonst Canvas 2D. Hat das Canvas schon den jeweils anderen Kontext (Rückfall nach Kontextverlust,
+  // dann neu eingehängt), zeichnet ein Ersatz-Canvas daneben.
+  let surface = canvas
+  let swapped: ReturnType<typeof swapCanvas> | null = null
+  let gl: GridGl | null = glWanted() ? GridGl.create(canvas) : null
+  let ctx: CanvasRenderingContext2D | null = gl ? null : canvas.getContext('2d')
+  if (!gl && !ctx) {
+    swapped = swapCanvas(canvas)
+    surface = swapped.canvas
+    ctx = surface.getContext('2d')!
+  }
+  const quads = new QuadBuf()
+  let atlasDirty = true
+  let pending = false
+  let gone = false
+  let lostTimer: ReturnType<typeof setTimeout> | undefined
+  surface.dataset.grid = gl ? 'gl' : '2d'
+
   const g: Grid = {
-    canvas,
+    get canvas() {
+      return surface
+    },
+    get mode() {
+      return gl ? 'gl' : '2d'
+    },
     cols: 0,
     rows: 0,
     cw: 6,
@@ -197,11 +264,12 @@ export function makeGrid(canvas: HTMLCanvasElement, sizeFor: (w: number, h: numb
   }
 
   function slot(c: string, color: string): number {
-    const k = color + c
-    const hit = slots.get(k)
+    let byChar = slots.get(color)
+    if (!byChar) slots.set(color, (byChar = new Map()))
+    const hit = byChar.get(c)
     if (hit !== undefined) return hit
     const s = used++
-    const sy = Math.floor(s / PER) * g.ch
+    const [sx, sy] = atlasCell(s, PER, g.cw, g.ch)
     if (sy + g.ch > atlas.height) {
       const keep = document.createElement('canvas')
       keep.width = atlas.width
@@ -210,20 +278,24 @@ export function makeGrid(canvas: HTMLCanvasElement, sizeFor: (w: number, h: numb
       atlas.height *= 2
       ac.drawImage(keep, 0, 0)
     }
-    draw(c, (s % PER) * g.cw, sy, color)
-    slots.set(k, s)
+    draw(c, sx, sy, color)
+    byChar.set(c, s)
+    atlasDirty = true
     return s
   }
 
   function resize(): Grid {
-    const r = canvas.getBoundingClientRect()
+    // Layout-Maß statt getBoundingClientRect: das enthält Transformationen – mitten im Einblenden der Startkarte
+    // (scale .98) bekam der Schriftzug sonst ein zu kleines Canvas, gestreckt und unscharf, je nach Zeitpunkt
+    const b = surface.getBoundingClientRect()
+    const r = { width: surface.clientWidth || b.width, height: surface.clientHeight || b.height }
     const dpr = Math.min(maxDpr, window.devicePixelRatio || 1)
     g.fs = sizeFor(r.width, r.height)
     g.dpr = dpr
     g.cw = Math.max(3, Math.round(g.fs * CELL_W * dpr))
     g.ch = Math.max(6, Math.round(g.fs * CELL_H * dpr))
-    g.W = canvas.width = Math.max(1, Math.round(r.width * dpr))
-    g.H = canvas.height = Math.max(1, Math.round(r.height * dpr))
+    g.W = surface.width = Math.max(1, Math.round(r.width * dpr))
+    g.H = surface.height = Math.max(1, Math.round(r.height * dpr))
     g.cols = Math.max(1, Math.floor(g.W / g.cw))
     g.rows = Math.max(1, Math.floor(g.H / g.ch))
     g.ox = Math.floor((g.W - g.cols * g.cw) / 2)
@@ -232,6 +304,8 @@ export function makeGrid(canvas: HTMLCanvasElement, sizeFor: (w: number, h: numb
     atlas.height = g.ch * 4
     slots.clear()
     used = 0
+    atlasDirty = true
+    quads.reset()
     const n = g.cols * g.rows
     g.chr = new Array<string>(n).fill('')
     g.col = new Array<string>(n).fill('')
@@ -243,6 +317,7 @@ export function makeGrid(canvas: HTMLCanvasElement, sizeFor: (w: number, h: numb
     slots.clear()
     used = 0
     ac.clearRect(0, 0, atlas.width, atlas.height)
+    atlasDirty = true
   }
 
   function clear(): void {
@@ -266,14 +341,25 @@ export function makeGrid(canvas: HTMLCanvasElement, sizeFor: (w: number, h: numb
   function blit(c: string, color: string, a: number, px: number, py: number): void {
     if (a <= 0.01 || c === ' ') return
     const s = slot(c, color)
+    const sx = (s % PER) * g.cw
+    const sy = Math.floor(s / PER) * g.ch
+    if (gl) {
+      quads.push(Math.round(px), Math.round(py), sx, sy, g.cw, g.ch, a > 1 ? 1 : a)
+      schedule()
+      return
+    }
+    if (!ctx) return
     ctx.globalAlpha = a > 1 ? 1 : a
-    ctx.drawImage(atlas, (s % PER) * g.cw, Math.floor(s / PER) * g.ch, g.cw, g.ch, Math.round(px), Math.round(py), g.cw, g.ch)
+    ctx.drawImage(atlas, sx, sy, g.cw, g.ch, Math.round(px), Math.round(py), g.cw, g.ch)
   }
 
   function paint(): void {
-    ctx.globalAlpha = 1
-    ctx.clearRect(0, 0, g.W, g.H)
     const { cols, rows, cw, ch, ox, oy, chr, col, alp } = g
+    if (gl) quads.reset()
+    else if (ctx) {
+      ctx.globalAlpha = 1
+      ctx.clearRect(0, 0, g.W, g.H)
+    } else return
     for (let y = 0; y < rows; y++) {
       for (let x = 0; x < cols; x++) {
         const i = y * cols + x
@@ -282,16 +368,90 @@ export function makeGrid(canvas: HTMLCanvasElement, sizeFor: (w: number, h: numb
         const c = chr[i]
         if (!c || c === ' ') continue
         const s = slot(c, col[i])
-        ctx.globalAlpha = a > 1 ? 1 : a
-        ctx.drawImage(atlas, (s % PER) * cw, Math.floor(s / PER) * ch, cw, ch, ox + x * cw, oy + y * ch, cw, ch)
+        const sx = (s % PER) * cw
+        const sy = Math.floor(s / PER) * ch
+        if (gl) quads.push(ox + x * cw, oy + y * ch, sx, sy, cw, ch, a > 1 ? 1 : a)
+        else {
+          ctx!.globalAlpha = a > 1 ? 1 : a
+          ctx!.drawImage(atlas, sx, sy, cw, ch, ox + x * cw, oy + y * ch, cw, ch)
+        }
       }
+    }
+    if (gl) schedule()
+    else ctx!.globalAlpha = 1
+  }
+
+  // ---------- WebGL: ein Bild je Aufgabe ----------
+  // paint() und die folgenden blit() sammeln Rechtecke; gezeichnet wird einmal am Ende der Aufgabe. Die Liste leert erst
+  // das nächste paint() – ein späteres blit() ohne paint() zeichnet also wie bei Canvas 2D über das letzte Bild.
+  function schedule(): void {
+    if (pending) return
+    pending = true
+    queueMicrotask(flush)
+  }
+
+  function flush(): void {
+    pending = false
+    if (gone || !gl || gl.lost) return
+    if (atlasDirty) {
+      gl.upload(atlas)
+      atlasDirty = false
+    }
+    gl.draw(quads, g.W, g.H)
+  }
+
+  // Kontext verloren (Treiber-Neustart, GPU-Prozess abgestürzt, zu viele Kontexte): auf die Wiederherstellung warten,
+  // kommt sie nicht, ab dann Canvas 2D auf einem Ersatz-Canvas – mit dem letzten Bild, damit Standbilder nicht leer bleiben.
+  const onLost = (e: Event): void => {
+    e.preventDefault()
+    clearTimeout(lostTimer)
+    lostTimer = setTimeout(fallback, RESTORE_MS)
+  }
+  const onRestored = (): void => {
+    clearTimeout(lostTimer)
+    if (gone || !gl) return
+    if (!gl.init()) return fallback()
+    atlasDirty = true
+    flush()
+  }
+  function fallback(): void {
+    if (gone || !gl) return
+    glFailed = true
+    gl = null
+    canvas.removeEventListener('webglcontextlost', onLost)
+    canvas.removeEventListener('webglcontextrestored', onRestored)
+    swapped = swapCanvas(canvas)
+    surface = swapped.canvas
+    surface.dataset.grid = '2d'
+    surface.width = g.W
+    surface.height = g.H
+    ctx = surface.getContext('2d')!
+    // letztes Bild nachzeichnen
+    const d = quads.data
+    for (let k = 0; k < quads.n; k++) {
+      const o = k * QUAD
+      ctx.globalAlpha = d[o + 4]
+      const w = d[o + VERT] - d[o]
+      const h = d[o + 2 * VERT + 1] - d[o + 1]
+      ctx.drawImage(atlas, d[o + 2], d[o + 3], w, h, d[o], d[o + 1], w, h)
     }
     ctx.globalAlpha = 1
   }
+  if (gl) {
+    canvas.addEventListener('webglcontextlost', onLost)
+    canvas.addEventListener('webglcontextrestored', onRestored)
+  }
 
   function dispose(): void {
+    gone = true
     live.delete(g)
     repaints.delete(g)
+    clearTimeout(lostTimer)
+    canvas.removeEventListener('webglcontextlost', onLost)
+    canvas.removeEventListener('webglcontextrestored', onRestored)
+    // ausgehängtes Canvas (RainAway, Schriftzug weg): Kontext gleich abgeben statt auf die Speicherbereinigung zu warten
+    gl?.dispose(!canvas.isConnected)
+    swapped?.undo()
   }
 
   live.add(g)

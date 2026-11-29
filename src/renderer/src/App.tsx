@@ -316,7 +316,7 @@ export default function App(): React.JSX.Element {
   const Nav = studio ? Sidebar : Dock
 
   return (
-    <div className={`app${zen ? ' zen' : ''}${saver ? ' saver' : ''}${outlook ? ' outlook' : ''}`} data-layout={studio ? 'studio' : 'desktop'}>
+    <div className={`app${zen ? ' zen' : ''}${saver ? ' saver' : ''}${outlook ? ' outlook' : ''}${backdrop === 'ascii' ? ' bd-ascii' : ''}`} data-layout={studio ? 'studio' : 'desktop'}>
       {settings && backdrop === 'living' && livingScene ? (
         <LivingSceneView scene={livingScene} />
       ) : settings && backdrop === 'rain' ? (

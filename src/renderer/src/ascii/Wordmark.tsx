@@ -67,14 +67,15 @@ export function Wordmark({ size = 14, sky = 6, density = 0.35, intro = false, qu
     const g = makeGrid(canvas, () => fs, { repaint: () => still() })
 
     function layout(): void {
-      const w = el.getBoundingClientRect().width
+      // Layout-Breite, nicht getBoundingClientRect (enthält das scale(.98) beim Einblenden der Startkarte)
+      const w = el.clientWidth
       const one = banner('VIBEDESK')
       const cols1 = bannerWidth(one)
       const wide = w / (cols1 * CELL_W) >= 7
       lines = wide ? one : [...banner('VIBE'), '', ...banner('DESK')]
       const cols = bannerWidth(lines)
       fs = Math.max(6, Math.min(size, (w * 0.96) / (cols * CELL_W)))
-      canvas.style.height = Math.round((lines.length + sky + 1) * fs * CELL_H) + 'px'
+      g.canvas.style.height = Math.round((lines.length + sky + 1) * fs * CELL_H) + 'px'
       g.resize()
       left = Math.floor((g.cols - cols) / 2)
       top = g.rows - lines.length - 1
@@ -207,12 +208,12 @@ export function Wordmark({ size = 14, sky = 6, density = 0.35, intro = false, qu
     }
     if (quietOnTyping) window.addEventListener('keydown', onKey, true)
 
-    let w = el.getBoundingClientRect().width
+    let w = el.clientWidth
     let q: ReturnType<typeof setTimeout> | undefined
     const ro = new ResizeObserver(() => {
       clearTimeout(q)
       q = setTimeout(() => {
-        const nw = el.getBoundingClientRect().width
+        const nw = el.clientWidth
         if (Math.abs(nw - w) < 2) return
         w = nw
         layout()

@@ -106,6 +106,10 @@
 /* Sparmodus: keine Live-Unschärfe über dem animierten Hintergrund, dafür deckender (wie .app.saver .gwin) */
 .app.saver .start-card, .app.saver .start.plate { backdrop-filter: none; background: rgba(var(--bg2-rgb), 0.94); }
 .app.saver .start.plate .start-card { background: none; }
+/* Zeichenregen: Unter der Karte liegt nur Nacht mit feinen Zeichen. Bei 90 % deckendem Glas bleibt von der
+   Live-Unschärfe ein gleichmäßiger Hauch Hintergrundfarbe – genau den malen wir fest darunter, statt die Unschärfe
+   bei jedem Regenbild neu zu rechnen (kostete in der Startansicht spürbar GPU). Gilt auch im Sparmodus. */
+.app.bd-ascii .start-card { backdrop-filter: none; background: linear-gradient(var(--glass), var(--glass)), rgb(var(--bg-rgb)); }
 /* offenes Menü verdeckt sonst seinen eigenen Tooltip */
 .dock-btn[data-testid='dock-more'].active:hover::before, .dock-btn[data-testid='dock-notify'].active:hover::before { display: none; }
 

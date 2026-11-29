@@ -72,7 +72,8 @@ export function CharRainScene({ intensity }: { intensity: number }): React.JSX.E
 
     const drop = (y = -1 - Math.random() * 2): Drop => {
       const z = Math.random()
-      return { x: Math.floor(Math.random() * g.cols), y, z, v: 9 + z * 20 }
+      // alle Felder von Anfang an (auch dead): gleiche Objektform, die Schleife bleibt schnell
+      return { x: Math.floor(Math.random() * g.cols), y, z, v: 9 + z * 20, dead: false }
     }
 
     function layout(): void {
@@ -134,19 +135,19 @@ export function CharRainScene({ intensity }: { intensity: number }): React.JSX.E
             const dome = umbrella[1] - 1.6 * (1 - (dx / R) ** 2)
             if (d.y >= dome && d.y < umbrella[1] + 2) {
               d.dead = true
-              rings.push({ x: d.x, y: Math.round(dome), t, u: true })
+              rings.push({ x: d.x, y: Math.round(dome), t, u: true, dead: false })
               continue
             }
           }
         }
         if (d.y >= water) {
           d.dead = true
-          rings.push({ x: d.x, t })
+          rings.push({ x: d.x, y: 0, t, u: false, dead: false })
           continue
         }
         alive++
         // vor den Fenstern nur ein Hauch Regen, damit Name und Status lesbar bleiben
-        const behind = panes.some((p) => d.x >= p.x && d.x < p.x + p.w && d.y >= p.y - 0.5 && d.y < p.y + p.h)
+        const behind = panes.length > 0 && panes.some((p) => d.x >= p.x && d.x < p.x + p.w && d.y >= p.y - 0.5 && d.y < p.y + p.h)
         const c = d.z > 0.62 ? '|' : d.z > 0.3 ? '¦' : ':'
         g.blit(c, d.z > 0.5 ? C.ink2 : C.ink3, (0.16 + d.z * 0.56) * (behind ? 0.22 : 1), g.px(d.x), top + d.y * g.ch)
       }
@@ -226,11 +227,11 @@ export function CharRainScene({ intensity }: { intensity: number }): React.JSX.E
     // die Maus ist ein Schirm – aber nur über freier Fläche, nicht über Fenstern
     const onMove = (e: PointerEvent): void => {
       const target = e.target as Element | null
-      if (!target || !(target === canvas || target.classList?.contains('app'))) {
+      if (!target || !(target === g.canvas || target.classList?.contains('app'))) {
         umbrella = null
         return
       }
-      const r = canvas.getBoundingClientRect()
+      const r = g.canvas.getBoundingClientRect()
       umbrella = [((e.clientX - r.left) * g.dpr - g.ox) / g.cw, ((e.clientY - r.top) * g.dpr - g.oy) / g.ch]
     }
     const onLeave = (): void => {
