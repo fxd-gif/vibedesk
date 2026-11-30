@@ -11,6 +11,8 @@ const dict: Record<string, string> = {
   'Windows hat das Installationsskript blockiert. Folge der Anleitung, um Claude Code von Hand zu installieren.': 'Windows blocked the install script. Follow the guide to install Claude Code manually.',
   'Claude wurde beendet.': 'Claude has exited.',
   'Claude ist unerwartet beendet (Code {code}). Neu starten – oder prüf unter Einrichtung, ob Claude Code installiert und angemeldet ist.': 'Claude quit unexpectedly (code {code}). Restart – or check in setup that Claude Code is installed and signed in.',
+  'Der Terminal-Host wurde beendet.': 'The terminal host stopped.',
+  'Der Terminal-Host wurde beendet und mit ihm diese Session. Starte sie neu – neue Sessions laufen wieder normal.': 'The terminal host stopped, and this session with it. Restart it – new sessions run normally again.',
   'Claude Code ist auf diesem Rechner noch nicht installiert. Du kannst es in der Einrichtung mit einem Klick nachholen.': 'Claude Code isn’t installed on this PC yet. You can install it with one click in setup.',
   'Das Nutzungslimit ist wieder frei. Mach bitte genau dort weiter, wo du aufgehört hast.': 'The usage limit has reset. Please continue exactly where you left off.',
   'wechselt die Szene': 'changes the scene',

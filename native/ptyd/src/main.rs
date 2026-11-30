@@ -5,7 +5,7 @@
 //! Electron: Die neue App findet den Host über die Port-Datei, hängt sich wieder an die Sessions und bekommt die
 //! letzte Ausgabe aus dem Ringpuffer. Ob der Host beim normalen Beenden von VibeDesk mit endet, entscheidet die App.
 //!
-//! Aufruf: vibedesk-ptyd serve --port-file <datei> [--log <datei>] [--idle-ms <ms>] [--launch <kennung>] [--detach]
+//! Aufruf: vibedesk-ptyd serve --port-file <datei> [--log <datei>] [--idle-ms <ms>] [--hello-ms <ms>] [--launch <kennung>] [--detach]
 //!         vibedesk-ptyd --version
 //!
 //! `--detach`: sich selbst ohne geerbte Handles neu starten und gleich enden (so startet VibeDesk den Host).
@@ -83,7 +83,9 @@ fn serve(args: &[String]) {
     let idle = arg(args, "--idle-ms").and_then(|v| v.parse().ok()).unwrap_or(DEFAULT_IDLE_MS);
     conpty::setup_ctrl_handling();
     let launch = arg(args, "--launch").unwrap_or("").to_string();
-    let cfg = host::Config { port_file: port_file.into(), idle: std::time::Duration::from_millis(idle), token: token(), launch };
+    // --hello-ms: Frist fürs Handshake, nur für Tests kürzer als die üblichen 5 s
+    let hello = arg(args, "--hello-ms").and_then(|v| v.parse().ok()).map_or(host::HELLO_TIMEOUT, std::time::Duration::from_millis);
+    let cfg = host::Config { port_file: port_file.into(), idle: std::time::Duration::from_millis(idle), token: token(), launch, hello };
     if let Err(e) = host::run(cfg) {
         log(&format!("Start fehlgeschlagen: {e}"));
         std::process::exit(1)

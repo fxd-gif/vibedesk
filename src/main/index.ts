@@ -44,7 +44,7 @@ import { randomBytes } from 'crypto'
 import * as pty from '@lydell/node-pty'
 import { HookServer, type BrainResult } from './hookServer'
 import { SessionManager, type PtyLike, type SpawnFn } from './sessionManager'
-import { adoptOrphans, PTYD_FILE, PtyHost, ptyMode, sessionsSurviveQuit, type HostPty, type QuitReason } from './ptyHost'
+import { adoptOrphans, cleanupOrphanHost, PTYD_FILE, PtyHost, ptyMode, sessionsSurviveQuit, type HostPty, type QuitReason } from './ptyHost'
 import { OutputBatcher } from './outputBatcher'
 import { OverlayServer } from './overlayServer'
 import { basename } from 'path'
@@ -212,6 +212,15 @@ app.whenReady().then(async () => {
           log: (msg, e) => logError('Terminal-Host', e ? `${msg}: ${e instanceof Error ? e.message : String(e)}` : msg)
         }).then((h) => (ptyHost = h))
       : Promise.resolve(null)
+  // Modus node-pty, aber ein Host aus einem früheren Beta-Lauf lebt noch: aufräumen, damit er nicht unsichtbar weiterläuft.
+  // Der Host tut das nur, wenn kein Client an ihm hängt – die Sessions einer laufenden VibeDesk-Instanz bleiben unberührt.
+  if (ptyStarted === 'node') {
+    void cleanupOrphanHost(join(userData, 'ptyd.json'), `VibeDesk ${app.getVersion()}`)
+      .then((r) => {
+        if (r === 'cleaned') logError('Terminal-Host', 'übrig gebliebener Host beendet (Modus node-pty)')
+      })
+      .catch(() => {})
+  }
   const spawnPty: SpawnFn = (file, args, o) => (ptyHost ? ptyHost.spawn(file, args, o) : nodeSpawn(file, args, o))
   /** Update-Neustart oder normales Beenden – entscheidet, ob Sessions im Host weiterlaufen (sessionsSurviveQuit) */
   let quitReason: QuitReason = 'quit'

@@ -9,6 +9,7 @@ import type { ShellInfo } from '../../../shared/types'
 import { TermPane } from '../terminal/TermPane'
 import { TermSettings } from '../terminal/TermSettings'
 import { t } from '../../../shared/i18n'
+import { shellCodeText } from '../../../shared/setupHints'
 
 const kindLabel = (k: ShellInfo['kind']): string => (k === 'cmd' ? t('Eingabeaufforderung') : k === 'pwsh' ? 'PowerShell 7' : 'PowerShell')
 
@@ -48,7 +49,7 @@ export function ShellWindow({ shell }: { shell: ShellInfo }): React.JSX.Element 
       {settingsOpen && <TermSettings onClose={() => setSettingsOpen(false)} />}
       {exitCode !== undefined && (
         <div className="term-overlay">
-          <span className="dim">{exitCode !== 0 ? t('Shell beendet (Code {code})', { code: exitCode }) : t('Shell beendet')}</span>
+          <span className="dim">{exitCode !== 0 ? shellCodeText(exitCode) : t('Shell beendet')}</span>
           <button className="btn primary" onClick={() => void useShells.getState().restart(shell.id)}>
             <Icon name="restart" size={15} /> {t('Neu starten')}
           </button>

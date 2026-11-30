@@ -62,8 +62,18 @@ export function installFailReason(log: string[]): string | null {
   return null
 }
 
+/** Exit-Code einer Session, deren Terminal-Host (ptyHost, Beta) nicht mehr erreichbar ist – eigener Wert, nie ein echter Code */
+export const HOST_LOST = -1000
+
+/** Der Terminal-Host ist weg: nicht „Code -1“, sondern die Ursache */
+export const hostLostLine = (): string => t('Der Terminal-Host wurde beendet.')
+
+/** Zeile im Terminal einer Shell, wenn sie endet (mit Code) */
+export const shellCodeText = (code: number): string => (code === HOST_LOST ? hostLostLine() : t('Shell beendet (Code {code})', { code }))
+
 /** Kurze Zeile im Terminal, wenn die Session endet */
 export function agentExitLine(code: number, agent: AgentKind = 'claude'): string {
+  if (code === HOST_LOST) return hostLostLine()
   if (agent === 'claude') return code === 0 ? t('Claude wurde beendet.') : t('Claude ist unerwartet beendet (Code {code}).', { code })
   const name = agentName(agent)
   return code === 0 ? t('{name} wurde beendet.', { name }) : t('{name} ist unerwartet beendet (Code {code}).', { name, code })
@@ -71,6 +81,7 @@ export function agentExitLine(code: number, agent: AgentKind = 'claude'): string
 
 /** Text, wenn eine Session endet – bei Gemini CLI / Codex ohne Verweis auf die Claude-Einrichtung */
 export function sessionExitText(code: number, agent: AgentKind = 'claude'): string {
+  if (code === HOST_LOST) return t('Der Terminal-Host wurde beendet und mit ihm diese Session. Starte sie neu – neue Sessions laufen wieder normal.')
   if (agent !== 'claude') return agentExitLine(code, agent)
   return code === 0
     ? t('Claude wurde beendet.')

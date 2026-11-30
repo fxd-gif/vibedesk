@@ -13,10 +13,10 @@ use crate::ring::Ring;
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
 use std::fs::File;
-use std::io::{self, BufReader, BufWriter, Read, Write};
+use std::io::{self, BufReader, BufWriter, ErrorKind, Read, Write};
 use std::net::{Ipv4Addr, Shutdown, TcpListener, TcpStream};
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, AtomicUsize, Ordering};
 use std::sync::mpsc::{Receiver, Sender, SyncSender, channel, sync_channel};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::thread;
@@ -26,7 +26,13 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 const CLIENT_QUEUE: usize = 256;
 const READ_CHUNK: usize = 64 * 1024;
 const DEFAULT_RING: usize = 1 << 20;
-const HELLO_TIMEOUT: Duration = Duration::from_secs(5);
+/// Gesamtfrist für das Handshake (Verbindung bis HELLO) – auch gegen Clients, die nur tröpfchenweise Bytes schicken
+pub const HELLO_TIMEOUT: Duration = Duration::from_secs(5);
+/// so viele Verbindungen dürfen gleichzeitig noch nicht angemeldet sein, jede weitere wird sofort geschlossen
+const MAX_PENDING: usize = 8;
+/// Eine Übernahme, die so kurz nach der letzten kommt, lehnt der Host ab: Zwei Apps mit demselben Datenordner
+/// würden sich sonst endlos gegenseitig verdrängen
+const TAKEOVER_GAP: Duration = Duration::from_secs(2);
 /// Nach dem Ende des Prozesses zeichnet conhost noch das letzte Bild – so lange Ruhe abwarten, höchstens `DRAIN_MAX`
 const QUIET: Duration = Duration::from_millis(60);
 const DRAIN_MAX: Duration = Duration::from_secs(1);
@@ -40,6 +46,8 @@ pub struct Config {
     pub token: String,
     /// Kennung aus `--launch`: Daran erkennt die App den Host, den sie gerade gestartet hat
     pub launch: String,
+    /// Frist fürs Handshake (HELLO_TIMEOUT; kürzer nur für Tests)
+    pub hello: Duration,
 }
 
 struct Host {
@@ -48,6 +56,49 @@ struct Host {
     next_session: AtomicU32,
     client: Mutex<Option<Arc<Client>>>,
     next_client: AtomicU64,
+    /// noch nicht angemeldete Verbindungen
+    pending: Arc<AtomicUsize>,
+    /// Aufräum-Anmeldung läuft: Der Host endet gleich, neue Clients bekommen ihn nicht mehr
+    closing: AtomicBool,
+    /// Zeitpunkt der letzten Übernahme eines verbundenen Clients
+    last_takeover: Mutex<Option<Instant>>,
+}
+
+/// Zählt eine unangemeldete Verbindung; wer sie loslässt (auch durch Abbruch des Threads), gibt den Platz frei
+struct Pending(Arc<AtomicUsize>);
+
+impl Pending {
+    fn acquire(count: &Arc<AtomicUsize>) -> Option<Pending> {
+        if count.fetch_add(1, Ordering::SeqCst) >= MAX_PENDING {
+            count.fetch_sub(1, Ordering::SeqCst);
+            return None;
+        }
+        Some(Pending(count.clone()))
+    }
+}
+
+impl Drop for Pending {
+    fn drop(&mut self) {
+        self.0.fetch_sub(1, Ordering::SeqCst);
+    }
+}
+
+/// Liest mit einer Gesamtfrist: Jedes `read` bekommt nur noch die Restzeit, ein Byte alle paar Sekunden hilft nicht
+struct Deadline<'a> {
+    stream: &'a TcpStream,
+    until: Instant,
+}
+
+impl Read for Deadline<'_> {
+    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        let left = self.until.saturating_duration_since(Instant::now());
+        if left.is_zero() {
+            return Err(ErrorKind::TimedOut.into());
+        }
+        self.stream.set_read_timeout(Some(left.max(Duration::from_millis(1))))?;
+        let mut s = self.stream;
+        s.read(buf)
+    }
 }
 
 struct Client {
@@ -102,13 +153,28 @@ pub fn run(cfg: Config) -> io::Result<()> {
     let port = listener.local_addr()?.port();
     write_port_file(&cfg, port)?;
     crate::log(&format!("bereit auf 127.0.0.1:{port}, pid {}", std::process::id()));
-    let host = Arc::new(Host { cfg, sessions: Mutex::default(), next_session: AtomicU32::new(1), client: Mutex::default(), next_client: AtomicU64::new(1) });
+    let host = Arc::new(Host {
+        cfg,
+        sessions: Mutex::default(),
+        next_session: AtomicU32::new(1),
+        client: Mutex::default(),
+        next_client: AtomicU64::new(1),
+        pending: Arc::default(),
+        closing: AtomicBool::new(false),
+        last_takeover: Mutex::default(),
+    });
     let h = host.clone();
     spawn_thread("watchdog", move || h.watchdog());
     for stream in listener.incoming() {
         let Ok(stream) = stream else { continue };
+        // zu viele unangemeldete Verbindungen: sofort zu, es entsteht nicht einmal ein Thread
+        let Some(pend) = Pending::acquire(&host.pending) else {
+            crate::log("zu viele unangemeldete Verbindungen – abgewiesen");
+            let _ = stream.shutdown(Shutdown::Both);
+            continue;
+        };
         let h = host.clone();
-        spawn_thread("client", move || h.serve(stream));
+        spawn_thread("client", move || h.serve(stream, pend));
     }
     Ok(())
 }
@@ -172,32 +238,51 @@ impl Host {
         }
     }
 
-    fn serve(self: Arc<Self>, stream: TcpStream) {
+    fn serve(self: Arc<Self>, stream: TcpStream, pend: Pending) {
         let _ = stream.set_nodelay(true);
-        let _ = stream.set_read_timeout(Some(HELLO_TIMEOUT));
         // ein Socket zum Lesen und Schreiben (&TcpStream kann beides): try_clone liefert unter Windows ein vererbbares
         // Handle – ein Kindprozess hielte damit die Verbindung offen, auch wenn wir sie schließen
         let stream = Arc::new(stream);
-        let mut reader = BufReader::with_capacity(64 * 1024, &*stream);
-        let hello = match proto::read_frame(&mut reader) {
-            Ok(Some((proto::HELLO, p))) => serde_json::from_slice::<Value>(&p).unwrap_or_default(),
-            _ => {
-                let _ = stream.shutdown(Shutdown::Both);
-                return;
+        // Handshake: nur ein kleiner Rahmen, ohne Puffer (nichts hinter dem HELLO geht verloren) und mit Gesamtfrist
+        let hello = {
+            let mut first = Deadline { stream: &stream, until: Instant::now() + self.cfg.hello };
+            match proto::read_frame_max(&mut first, proto::HELLO_MAX) {
+                Ok(Some((proto::HELLO, p))) => serde_json::from_slice::<Value>(&p).unwrap_or_default(),
+                _ => {
+                    let _ = stream.shutdown(Shutdown::Both);
+                    return;
+                }
             }
         };
-        if !same_token(hello["token"].as_str().unwrap_or(""), &self.cfg.token) {
+        // „nur aufräumen“: eigene Anmeldung, ein normales Token brauchen wir dafür nicht
+        let cleanup = hello["cleanupToken"].as_str();
+        let authed = match cleanup {
+            Some(t) => same_token(t, &self.cfg.token),
+            None => same_token(hello["token"].as_str().unwrap_or(""), &self.cfg.token),
+        };
+        if !authed {
             crate::log("Verbindung mit falschem Token abgelehnt");
             let _ = stream.shutdown(Shutdown::Both);
             return;
         }
+        drop(pend);
         let _ = stream.set_read_timeout(None);
         let (tx, rx) = sync_channel::<Vec<u8>>(CLIENT_QUEUE);
         let client = Arc::new(Client { id: self.next_client.fetch_add(1, Ordering::Relaxed), tx, stream: stream.clone(), alive: AtomicBool::new(true) });
         let write_half = stream.clone();
         spawn_thread("client-write", move || write_frames(rx, &write_half));
+        if cleanup.is_some() {
+            self.cleanup_only(&client);
+            return;
+        }
+        // erst übernehmen, dann HELLO_OK: Wird die Übernahme abgelehnt, hört der Client nichts und die Verbindung endet
+        if !self.take_over(&client, hello["client"].as_str().unwrap_or("?")) {
+            client.alive.store(false, Ordering::SeqCst);
+            let _ = stream.shutdown(Shutdown::Both);
+            return;
+        }
         client.send(proto::json(proto::HELLO_OK, &json!({ "protocol": proto::PROTOCOL, "version": env!("CARGO_PKG_VERSION"), "pid": std::process::id(), "sessions": self.live_sessions() })));
-        self.take_over(&client, hello["client"].as_str().unwrap_or("?"));
+        let mut reader = BufReader::with_capacity(64 * 1024, &*stream);
         loop {
             match proto::read_frame(&mut reader) {
                 Ok(Some((kind, payload))) => {
@@ -211,15 +296,52 @@ impl Host {
         self.client_gone(&client);
     }
 
-    /// Der neue Client übernimmt: Der alte wird getrennt, seine Sessions laufen ohne Abnehmer weiter
-    fn take_over(&self, client: &Arc<Client>, name: &str) {
-        let old = lock(&self.client).replace(client.clone());
+    /// Der neue Client übernimmt: Der alte wird getrennt, seine Sessions laufen ohne Abnehmer weiter.
+    /// false: abgelehnt – der Host räumt gerade auf, oder die letzte Übernahme ist erst `TAKEOVER_GAP` her.
+    fn take_over(&self, client: &Arc<Client>, name: &str) -> bool {
+        let old = {
+            let mut cur = lock(&self.client);
+            let mut last = lock(&self.last_takeover);
+            if self.closing.load(Ordering::SeqCst) {
+                crate::log(&format!("Client {} abgelehnt ({name}): Host räumt auf", client.id));
+                return false;
+            }
+            if cur.is_some() && last.is_some_and(|t| t.elapsed() < TAKEOVER_GAP) {
+                crate::log(&format!("Client {} abgelehnt ({name}): Übernahme zu kurz nach der letzten", client.id));
+                return false;
+            }
+            let old = cur.replace(client.clone());
+            if old.is_some() {
+                *last = Some(Instant::now());
+            }
+            old
+        };
         crate::log(&format!("Client {} verbunden ({name}){}", client.id, if old.is_some() { ", übernimmt" } else { "" }));
         if let Some(old) = old {
             old.alive.store(false, Ordering::SeqCst);
             let _ = old.stream.shutdown(Shutdown::Both);
             self.detach_all(old.id);
         }
+        true
+    }
+
+    /// „Nur aufräumen“ (Anmeldung mit cleanupToken): Ist ein Client verbunden, gehören die Sessions ihm – dann ändert
+    /// sich nichts, die Verbindung wird nur geschlossen. Sonst endet alles wie bei SHUTDOWN.
+    fn cleanup_only(&self, client: &Arc<Client>) {
+        {
+            let cur = lock(&self.client);
+            if cur.is_some() {
+                crate::log("Aufräumen abgelehnt: ein Client ist verbunden");
+                drop(cur);
+                client.alive.store(false, Ordering::SeqCst);
+                let _ = client.stream.shutdown(Shutdown::Both);
+                return;
+            }
+            // unter dem Schloss: Ein Client, der gleichzeitig kommt, sieht `closing` in take_over
+            self.closing.store(true, Ordering::SeqCst);
+        }
+        crate::log("Aufräumen auf Wunsch eines Clients ohne Übernahme");
+        self.shutdown(client)
     }
 
     fn client_gone(&self, client: &Arc<Client>) {
@@ -493,5 +615,39 @@ mod tests {
         assert!(!same_token("abc123", "abc124"));
         assert!(!same_token("abc", "abc123"));
         assert!(!same_token("", "x"));
+    }
+
+    #[test]
+    fn unangemeldete_verbindungen_sind_begrenzt_und_geben_den_platz_frei() {
+        let count = Arc::new(AtomicUsize::new(0));
+        let held: Vec<_> = (0..MAX_PENDING).map(|_| Pending::acquire(&count).expect("Platz")).collect();
+        assert!(Pending::acquire(&count).is_none(), "die neunte Verbindung muss abgewiesen werden");
+        assert_eq!(count.load(Ordering::SeqCst), MAX_PENDING, "ein abgewiesener Versuch zählt nicht");
+        drop(held);
+        assert_eq!(count.load(Ordering::SeqCst), 0);
+        assert!(Pending::acquire(&count).is_some());
+    }
+
+    #[test]
+    fn gesamtfrist_gilt_auch_fuer_troepfelnde_clients() {
+        let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let slow = thread::spawn(move || {
+            let mut c = TcpStream::connect((Ipv4Addr::LOCALHOST, port)).unwrap();
+            // Länge 100, dann ein Byte alle 80 ms – jedes für sich innerhalb jeder Einzelfrist
+            for b in [100u8, 0, 0, 0, 1, b'{', b'"', b'a'] {
+                if c.write_all(&[b]).is_err() {
+                    break;
+                }
+                thread::sleep(Duration::from_millis(80));
+            }
+        });
+        let (s, _) = listener.accept().unwrap();
+        let t0 = Instant::now();
+        let mut r = Deadline { stream: &s, until: t0 + Duration::from_millis(300) };
+        let err = proto::read_frame_max(&mut r, proto::HELLO_MAX).unwrap_err();
+        assert!(matches!(err.kind(), ErrorKind::TimedOut | ErrorKind::WouldBlock), "{err}");
+        assert!(t0.elapsed() < Duration::from_millis(1500), "Frist hält nicht: {:?}", t0.elapsed());
+        slow.join().unwrap();
     }
 }

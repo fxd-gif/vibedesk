@@ -9,8 +9,10 @@ import net from 'net'
 import path from 'path'
 import { installBridge } from './nativeBridge'
 import type { PtyLike, PtyMeta, SpawnFn } from './sessionManager'
+import { HOST_LOST } from '../shared/setupHints'
 import type { SessionInfo, ShellInfo } from '../shared/types'
 
+export { HOST_LOST }
 export const PTYD_FILE = 'vibedesk-ptyd.exe'
 const PROTOCOL = 1
 
@@ -33,9 +35,13 @@ const REPLAY = 0x87
 const BYE = 0x89
 const ERROR = 0x8f
 const MAX_FRAME = 32 << 20
+/** EXIT mit diesem Code: Der Host kennt die Session nicht (mehr) – im Client wie -1, nie als 4294967295 */
+const UNKNOWN_EXIT = 0xffffffff
 
-/** Exit-Code einer Session, deren Host nicht mehr erreichbar ist */
-export const HOST_LOST = -1
+/** Zeitgrenzen für Anfragen an den Host: Ein stummer Host darf nie Session- oder Shell-Starts aufhalten (änderbar für Tests) */
+export const REQUEST_TIMEOUT = { list: 3000, spawn: 5000 }
+/** Neu verbinden nach Verlust: höchstens so oft je Minute, mit Abstand (der Host lehnt Übernahmen binnen 2 s ab) */
+export const RECONNECT = { max: 3, windowMs: 60_000, gapMs: 2500 }
 /** so lange hält eine übernommene Session ihre Ausgabe zurück, bis das Fenster sie abholt (sessions:replay) */
 const HOLD_MS = 30_000
 const HOLD_MAX = 4 << 20
@@ -197,7 +203,8 @@ interface ConnEvents {
 export class HostConnection {
   private reqs = new Map<number, (type: number, v: Record<string, unknown>) => void>()
   private nextReq = 1
-  private byes: (() => void)[] = []
+  /** wartet auf BYE (true) bzw. das Ende der Verbindung (false) */
+  private byes: ((acked: boolean) => void)[] = []
   private ended = false
   events: ConnEvents | null = null
 
@@ -255,14 +262,17 @@ export class HostConnection {
     if (type === DATA || type === REPLAY) {
       if (p.length >= 12) this.events?.output(p.readUInt32LE(0), Number(p.readBigUInt64LE(4)), p.subarray(12), type === REPLAY)
     } else if (type === EXIT) {
-      if (p.length >= 8) this.events?.exit(p.readUInt32LE(0), p.readUInt32LE(4))
+      if (p.length >= 8) {
+        const code = p.readUInt32LE(4)
+        this.events?.exit(p.readUInt32LE(0), code === UNKNOWN_EXIT ? -1 : code)
+      }
     } else if (type === SPAWNED || type === LISTED || type === ERROR) {
       const v = JSON.parse(p.toString('utf8')) as Record<string, unknown>
       const cb = this.reqs.get(Number(v.req))
       this.reqs.delete(Number(v.req))
       cb?.(type, v)
     } else if (type === BYE) {
-      this.byes.splice(0).forEach((f) => f())
+      this.byes.splice(0).forEach((f) => f(true))
     }
   }
 
@@ -270,9 +280,10 @@ export class HostConnection {
     if (this.ended) return
     this.ended = true
     // offene Anfragen bekommen einen Fehler
-    for (const cb of this.reqs.values()) cb(ERROR, { message: 'Verbindung zum Terminal-Host getrennt' })
+    const open = [...this.reqs.values()]
     this.reqs.clear()
-    this.byes.splice(0).forEach((f) => f())
+    for (const cb of open) cb(ERROR, { message: 'Verbindung zum Terminal-Host getrennt' })
+    this.byes.splice(0).forEach((f) => f(false))
     this.events?.close()
   }
 
@@ -283,21 +294,32 @@ export class HostConnection {
     return true
   }
 
-  private request(type: number, body: Record<string, unknown>, cb: (type: number, v: Record<string, unknown>) => void): void {
+  /** Antwort oder Fehler – bleibt sie nach `timeoutMs` aus, bekommt `cb` einen Fehler und die Verbindung wird geschlossen
+   *  (PtyHost verbindet dann neu oder gibt auf): Ein stummer Host darf nichts endlos aufhalten */
+  private request(type: number, body: Record<string, unknown>, timeoutMs: number, cb: (type: number, v: Record<string, unknown>) => void): void {
     if (this.ended) return cb(ERROR, { message: 'Verbindung zum Terminal-Host getrennt' })
     const req = this.nextReq++
-    this.reqs.set(req, cb)
+    const timer = setTimeout(() => {
+      if (!this.reqs.delete(req)) return
+      cb(ERROR, { message: 'Terminal-Host antwortet nicht' })
+      this.close()
+    }, timeoutMs)
+    timer.unref?.()
+    this.reqs.set(req, (t, v) => {
+      clearTimeout(timer)
+      cb(t, v)
+    })
     this.send(jsonFrame(type, { ...body, req }))
   }
 
   /** Antwort kommt synchron aus der Rahmen-Schleife – vor der ersten Ausgabe der neuen Session */
   spawn(o: { cmdline: string; cwd: string; env: Record<string, string>; cols: number; rows: number; meta: string }, cb: (err: Error | null, id: number) => void): void {
-    this.request(SPAWN, o, (type, v) => (type === SPAWNED ? cb(null, Number(v.id)) : cb(new Error(String(v.message ?? 'Start fehlgeschlagen')), 0)))
+    this.request(SPAWN, o, REQUEST_TIMEOUT.spawn, (type, v) => (type === SPAWNED ? cb(null, Number(v.id)) : cb(new Error(String(v.message ?? 'Start fehlgeschlagen')), 0)))
   }
 
   list(): Promise<HostSession[]> {
     return new Promise((resolve, reject) =>
-      this.request(LIST, {}, (type, v) => (type === LISTED && Array.isArray(v.sessions) ? resolve(v.sessions as HostSession[]) : reject(new Error(String(v.message ?? 'LIST fehlgeschlagen')))))
+      this.request(LIST, {}, REQUEST_TIMEOUT.list, (type, v) => (type === LISTED && Array.isArray(v.sessions) ? resolve(v.sessions as HostSession[]) : reject(new Error(String(v.message ?? 'LIST fehlgeschlagen')))))
     )
   }
 
@@ -318,8 +340,9 @@ export class HostConnection {
     this.send(f)
   }
 
-  kill(id: number): void {
-    this.send(idFrame(KILL, id))
+  /** false: nicht gesendet (Verbindung weg) – dann lieber merken und nach dem Neuverbinden nachsenden */
+  kill(id: number): boolean {
+    return this.send(idFrame(KILL, id))
   }
 
   /** Antwort: REPLAY ab `from`, danach laufende Ausgabe */
@@ -333,10 +356,10 @@ export class HostConnection {
     this.send(idFrame(DETACH, id))
   }
 
-  /** Host beendet alle Sessions und sich selbst; resolve bei BYE oder Ende der Verbindung */
-  shutdown(): Promise<void> {
+  /** Host beendet alle Sessions und sich selbst; resolve bei BYE (true) oder Ende der Verbindung (false) */
+  shutdown(): Promise<boolean> {
     return new Promise((resolve) => {
-      if (this.ended) return resolve()
+      if (this.ended) return resolve(false)
       this.byes.push(resolve)
       this.send(frame(SHUTDOWN))
     })
@@ -403,7 +426,8 @@ export class HostPty implements PtyLike {
     if (this.ended) return
     if (this.fallback) return this.fallback.kill()
     this.killed = true
-    if (this.id !== null) this.host.connection?.kill(this.id)
+    // ohne Verbindung merkt sich der Host-Client das Beenden und sendet es nach dem Neuverbinden nach
+    if (this.id !== null) this.host.killSession(this.id)
   }
 
   /** läuft im Host (nicht auf node-pty ausgewichen, nicht beendet) */
@@ -414,9 +438,9 @@ export class HostPty implements PtyLike {
   /** Der Host hat die Session gestartet */
   started(id: number, spawnCols: number, spawnRows: number): void {
     this.id = id
+    if (this.killed) return this.host.killSession(id)
     const conn = this.host.connection
     if (!conn) return
-    if (this.killed) return conn.kill(id)
     if (this.cols !== spawnCols || this.rows !== spawnRows) conn.resize(id, this.cols, this.rows)
     this.flush()
   }
@@ -466,7 +490,16 @@ export class HostPty implements PtyLike {
     this.release()
     this.ended = true
     this.pending = []
-    this.exitCbs.forEach((cb) => cb({ exitCode: code }))
+    this.exitCbs.forEach((cb) => this.safe(() => cb({ exitCode: code })))
+  }
+
+  /** Ein Rückruf, der wirft, darf weder die anderen noch die Verbindung zum Host treffen */
+  private safe(fn: () => void): void {
+    try {
+      fn()
+    } catch (e) {
+      this.host.report('Terminal-Host: Rückruf wirft', e)
+    }
   }
 
   /** übernommene Session: bis takeReplay sammeln statt weiterreichen */
@@ -504,11 +537,11 @@ export class HostPty implements PtyLike {
     if (this.holdTimer) clearTimeout(this.holdTimer)
     const held = this.held
     this.held = null
-    if (held?.length) this.dataCbs.forEach((cb) => cb(held.join('')))
+    if (held?.length) this.dataCbs.forEach((cb) => this.safe(() => cb(held.join(''))))
   }
 
   private emitData(text: string): void {
-    if (!this.held) return this.dataCbs.forEach((cb) => cb(text))
+    if (!this.held) return this.dataCbs.forEach((cb) => this.safe(() => cb(text)))
     this.held.push(text)
     this.heldLen += text.length
     // zu viel ohne Abholer: das Älteste fällt weg (der Host hat ohnehin nur seinen Ringpuffer)
@@ -572,6 +605,12 @@ export class PtyHost {
   private conn: HostConnection | null = null
   private ptys = new Map<number, HostPty>()
   private quitting = false
+  /** Beenden-Befehle, die wegen fehlender Verbindung nicht rausgingen – nach dem Neuverbinden nachsenden */
+  private pendingKills = new Set<number>()
+  /** quit('quit') läuft, SHUTDOWN ist aber noch nicht beim Host angekommen */
+  private shutdownWanted = false
+  /** Zeitpunkte der letzten Versuche, neu zu verbinden (Backoff) */
+  private reconnects: number[] = []
   /** PID des Hosts, mit dem diese App spricht */
   readonly pid: number
   readonly version: string
@@ -651,7 +690,17 @@ export class PtyHost {
   /** beendet eine Session im Host (oder vergisst eine beendete) */
   kill(id: number): void {
     this.ptys.delete(id)
-    this.conn?.kill(id)
+    this.killSession(id)
+  }
+
+  /** KILL senden; ohne Verbindung merken und nach dem Neuverbinden nachsenden, sonst liefe die Session unsichtbar weiter */
+  killSession(id: number): void {
+    if (!this.conn?.kill(id)) this.pendingKills.add(id)
+  }
+
+  /** Meldung ins Protokoll der App (für HostPty) */
+  report(msg: string, e?: unknown): void {
+    this.o.log?.(msg, e)
   }
 
   /** läuft dieses Terminal im Host? (für stopAll beim Update) */
@@ -663,11 +712,18 @@ export class PtyHost {
   quit(reason: QuitReason): void {
     this.quitting = true
     const conn = this.conn
-    if (!conn) return
     // Update: nur trennen, die Sessions laufen weiter. Sonst beendet der Host alles und sich selbst – SHUTDOWN steht
     // im Socket, bevor der Prozess endet, das Betriebssystem stellt es noch zu.
-    if (sessionsSurviveQuit(reason)) conn.close()
-    else void conn.shutdown()
+    if (sessionsSurviveQuit(reason)) return conn?.close()
+    // Ist die Verbindung gerade weg (Neuverbinden läuft), geht SHUTDOWN nach dem Verbinden raus
+    this.shutdownWanted = true
+    if (conn) this.sendShutdown(conn)
+  }
+
+  private sendShutdown(conn: HostConnection): void {
+    void conn.shutdown().then((acked) => {
+      if (acked) this.shutdownWanted = false
+    })
   }
 
   /** Verbindung weg: Lebt der Host noch, wieder verbinden und ab der letzten Stelle anhängen – sonst sind seine
@@ -675,29 +731,91 @@ export class PtyHost {
   private lost(conn: HostConnection): void {
     if (this.conn !== conn) return
     this.conn = null
-    if (this.quitting) return
-    void (async () => {
-      const info = readPortFile(this.o.portFile)
-      if (info && info.pid === this.pid && pidAlive(info.pid)) {
-        try {
-          const next = await HostConnection.connect(info, this.o.client)
-          this.use(next)
-          for (const p of this.ptys.values()) {
-            this.attach(p)
-            p.flush()
-          }
-          this.o.log?.('Terminal-Host: Verbindung wiederhergestellt')
-          return
-        } catch (e) {
-          this.o.log?.('Terminal-Host: neu verbinden scheitert', e)
-        }
-      }
-      this.o.log?.('Terminal-Host ist weg – seine Sessions sind beendet, neue starten mit node-pty')
-      const ptys = [...this.ptys.values()]
-      this.ptys.clear()
-      ptys.forEach((p) => p.finish(HOST_LOST))
-    })()
+    if (this.quitting && !this.shutdownWanted) return
+    void this.reconnect()
   }
+
+  private async reconnect(): Promise<void> {
+    // Backoff: höchstens RECONNECT.max Versuche je Minute, dazwischen Abstand – so enden zwei Apps, die sich den Host
+    // streiten, nicht in einem endlosen Hin und Her (der Host lehnt Übernahmen binnen 2 s ohnehin ab)
+    const now = Date.now()
+    this.reconnects = this.reconnects.filter((t) => now - t < RECONNECT.windowMs)
+    if (this.reconnects.length >= RECONNECT.max) {
+      this.o.log?.('Terminal-Host: zu oft getrennt – gebe auf')
+      return this.hostGone()
+    }
+    const last = this.reconnects[this.reconnects.length - 1]
+    if (last !== undefined && now - last < RECONNECT.gapMs) await new Promise((r) => setTimeout(r, RECONNECT.gapMs - (now - last)))
+    if (this.quitting && !this.shutdownWanted) return
+    this.reconnects.push(Date.now())
+    const info = readPortFile(this.o.portFile)
+    if (info && info.pid === this.pid && pidAlive(info.pid)) {
+      try {
+        const next = await HostConnection.connect(info, this.o.client)
+        this.use(next)
+        if (this.shutdownWanted) return this.sendShutdown(next)
+        for (const p of this.ptys.values()) {
+          this.attach(p)
+          p.flush()
+        }
+        const kills = [...this.pendingKills]
+        this.pendingKills.clear()
+        for (const id of kills) this.killSession(id)
+        this.o.log?.('Terminal-Host: Verbindung wiederhergestellt')
+        return
+      } catch (e) {
+        this.o.log?.('Terminal-Host: neu verbinden scheitert', e)
+      }
+    }
+    this.hostGone()
+  }
+
+  private hostGone(): void {
+    if (this.quitting && !this.shutdownWanted) return
+    this.o.log?.('Terminal-Host ist weg – seine Sessions sind beendet, neue starten mit node-pty')
+    this.pendingKills.clear()
+    const ptys = [...this.ptys.values()]
+    this.ptys.clear()
+    ptys.forEach((p) => p.finish(HOST_LOST))
+  }
+}
+
+export type CleanupResult = 'none' | 'cleaned' | 'refused'
+
+/**
+ * Modus node, aber ein Host aus einem früheren Beta-Lauf lebt noch: Er soll nicht unsichtbar weiterlaufen. Dafür die
+ * Anmeldung „nur aufräumen“ (cleanupToken im HELLO): Der Host beendet Sessions und sich selbst, aber nur, wenn kein
+ * Client an ihm hängt – dann gehören die Sessions einer laufenden VibeDesk-Instanz, und er schließt nur die Verbindung.
+ * Ein älterer Host kennt das Feld nicht, sieht kein `token` und lehnt ab: Im Zweifel passiert nichts.
+ */
+export function cleanupOrphanHost(portFile: string, client: string, timeoutMs = 5000): Promise<CleanupResult> {
+  const info = readPortFile(portFile)
+  if (!info || !pidAlive(info.pid)) return Promise.resolve('none')
+  return new Promise((resolve) => {
+    const sock = net.connect({ host: '127.0.0.1', port: info.port })
+    let done = false
+    const end = (r: CleanupResult): void => {
+      if (done) return
+      done = true
+      clearTimeout(timer)
+      sock.destroy()
+      resolve(r)
+    }
+    const timer = setTimeout(() => end('refused'), timeoutMs)
+    const reader = new FrameReader((type) => {
+      if (type === BYE) end('cleaned')
+    })
+    sock.on('data', (chunk: Buffer) => {
+      try {
+        reader.push(chunk)
+      } catch {
+        end('refused')
+      }
+    })
+    sock.on('error', () => end('refused'))
+    sock.on('close', () => end('refused'))
+    sock.on('connect', () => sock.write(jsonFrame(HELLO, { cleanupToken: info.token, protocol: PROTOCOL, client })))
+  })
 }
 
 /** Gespeicherte Meta-Daten einer Session aus dem Host prüfen – sie stammen aus einem anderen Prozess */

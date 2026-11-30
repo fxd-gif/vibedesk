@@ -13,8 +13,13 @@ pub const PROTOCOL: u32 = 1;
 pub const MAX_FRAME: usize = 32 << 20;
 
 // Client → Host
-/// `{"token", "protocol", "client"}` – muss der erste Rahmen sein
+/// `{"token", "protocol", "client"}` – muss der erste Rahmen sein, höchstens `HELLO_MAX` groß und binnen der
+/// Handshake-Frist. Statt `token` kann `{"cleanupToken", …}` kommen („nur aufräumen“): Ist kein Client verbunden,
+/// beendet der Host Sessions und sich selbst wie bei SHUTDOWN, sonst schließt er die Verbindung. Ein älterer Host
+/// kennt `cleanupToken` nicht, sieht kein `token` und lehnt ab – er tut also nichts.
 pub const HELLO: u8 = 0x01;
+/// größter Rahmen vor der Anmeldung (der HELLO ist wenige hundert Bytes groß)
+pub const HELLO_MAX: usize = 4096;
 /// `{"req", "cmdline", "cwd", "env": {…}, "cols", "rows", "meta", "ring"}`
 pub const SPAWN: u8 = 0x02;
 /// `[id u32][Bytes]` – Eingabe
@@ -86,12 +91,17 @@ pub fn exit(id: u32, code: u32) -> Vec<u8> {
 
 /// Liest einen Rahmen. `Ok(None)`: Die Gegenseite hat an einer Rahmengrenze sauber geschlossen.
 pub fn read_frame(r: &mut impl Read) -> io::Result<Option<(u8, Vec<u8>)>> {
+    read_frame_max(r, MAX_FRAME)
+}
+
+/// Wie `read_frame`, aber mit eigener Obergrenze – vor der Anmeldung darf ein Rahmen nur klein sein
+pub fn read_frame_max(r: &mut impl Read, max: usize) -> io::Result<Option<(u8, Vec<u8>)>> {
     let mut len = [0u8; 4];
     if !read_or_eof(r, &mut len)? {
         return Ok(None);
     }
     let len = u32::from_le_bytes(len) as usize;
-    if len == 0 || len > MAX_FRAME {
+    if len == 0 || len > max.min(MAX_FRAME) {
         return Err(io::Error::new(ErrorKind::InvalidData, format!("Rahmenlänge {len}")));
     }
     let mut kind = [0u8; 1];
@@ -174,6 +184,18 @@ mod tests {
         assert_eq!(read_frame(&mut &[0u8, 0, 0, 0, 1][..]).unwrap_err().kind(), ErrorKind::InvalidData);
         let huge = ((MAX_FRAME + 1) as u32).to_le_bytes();
         assert_eq!(read_frame(&mut &huge[..]).unwrap_err().kind(), ErrorKind::InvalidData);
+    }
+
+    #[test]
+    fn eigene_obergrenze_gilt_vor_dem_lesen_der_nutzdaten() {
+        // 5000 > 4096: abgelehnt, ohne dass die Nutzdaten da sein müssen (nur der Längenkopf liegt an)
+        let head = 5000u32.to_le_bytes();
+        assert_eq!(read_frame_max(&mut &head[..], 4096).unwrap_err().kind(), ErrorKind::InvalidData);
+        let ok = frame(HELLO, b"{}");
+        assert_eq!(read_frame_max(&mut &ok[..], 4096).unwrap(), Some((HELLO, b"{}".to_vec())));
+        // die Obergrenze kann MAX_FRAME nie überschreiten
+        let huge = ((MAX_FRAME + 1) as u32).to_le_bytes();
+        assert_eq!(read_frame_max(&mut &huge[..], usize::MAX).unwrap_err().kind(), ErrorKind::InvalidData);
     }
 
     #[test]

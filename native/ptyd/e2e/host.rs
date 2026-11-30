@@ -20,12 +20,17 @@ struct Host {
 
 impl Host {
     fn start(idle_ms: u64) -> Host {
+        Host::start_with(idle_ms, &[])
+    }
+
+    fn start_with(idle_ms: u64, extra: &[&str]) -> Host {
         let dir = std::env::temp_dir().join(format!("vd-ptyd-test-{}-{}", std::process::id(), rand_id()));
         std::fs::create_dir_all(&dir).unwrap();
         let port_file = dir.join("ptyd.json");
         // wie VibeDesk (Node, detached): DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP – Letzteres schaltet Strg+C ab
         let child = Command::new(env!("CARGO_BIN_EXE_vibedesk-ptyd"))
             .args(["serve", "--port-file", port_file.to_str().unwrap(), "--idle-ms", &idle_ms.to_string(), "--log", dir.join("ptyd.log").to_str().unwrap()])
+            .args(extra)
             .creation_flags(DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP)
             .stdin(Stdio::null())
             .stdout(Stdio::null())
@@ -52,6 +57,17 @@ impl Host {
 
     fn connect_with(&self, token: &str) -> Option<Conn> {
         connect(self.info().unwrap()["port"].as_u64().unwrap() as u16, token)
+    }
+
+    fn token(&self) -> String {
+        self.info().unwrap()["token"].as_str().unwrap().to_string()
+    }
+
+    /// Verbindung ohne Anmeldung, zum Bauen eigener (kaputter) Rahmen
+    fn raw(&self) -> TcpStream {
+        let s = TcpStream::connect(("127.0.0.1", self.info().unwrap()["port"].as_u64().unwrap() as u16)).unwrap();
+        s.set_read_timeout(Some(Duration::from_millis(100))).unwrap();
+        s
     }
 
     /// Wartet, bis der Host-Prozess beendet ist
@@ -452,4 +468,229 @@ fn detach_startet_den_host_ohne_geerbte_handles_neu() {
         std::thread::sleep(Duration::from_millis(20));
     }
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+// ---------- Anmeldung: Größe, Frist, Limit ----------
+
+fn raw_frame(kind: u8, payload: &[u8]) -> Vec<u8> {
+    let mut f = ((payload.len() + 1) as u32).to_le_bytes().to_vec();
+    f.push(kind);
+    f.extend_from_slice(payload);
+    f
+}
+
+/// Liest, bis die Gegenseite schließt oder `within` um ist. (geschlossen?, alles, was kam)
+fn drain(s: &mut TcpStream, within: Duration) -> (bool, Vec<u8>) {
+    let t0 = Instant::now();
+    let mut got = Vec::new();
+    let mut buf = [0u8; 4096];
+    while t0.elapsed() < within {
+        match s.read(&mut buf) {
+            Ok(0) => return (true, got),
+            Ok(n) => got.extend_from_slice(&buf[..n]),
+            Err(e) if matches!(e.kind(), ErrorKind::WouldBlock | ErrorKind::TimedOut) => {}
+            Err(_) => return (true, got),
+        }
+    }
+    (false, got)
+}
+
+const BYE_FRAME: [u8; 5] = [1, 0, 0, 0, 0x89];
+
+fn has_bye(bytes: &[u8]) -> bool {
+    bytes.windows(5).any(|w| w == BYE_FRAME)
+}
+
+#[test]
+fn zu_grosser_oder_kaputter_rahmen_vor_dem_hello_schliesst_die_verbindung() {
+    let h = Host::start(10_000);
+    // 31 MB angekündigt: Der Host legt nichts an, sondern schließt gleich (Grenze vor der Anmeldung: 4 KB)
+    let mut big = h.raw();
+    big.write_all(&(31u32 << 20).to_le_bytes()).unwrap();
+    big.write_all(&[0x01]).unwrap();
+    assert!(drain(&mut big, Duration::from_secs(3)).0, "übergroßer Rahmen wird nicht abgelehnt");
+    // genau über der Grenze
+    let mut over = h.raw();
+    over.write_all(&5000u32.to_le_bytes()).unwrap();
+    assert!(drain(&mut over, Duration::from_secs(3)).0);
+    // Länge 0
+    let mut zero = h.raw();
+    zero.write_all(&0u32.to_le_bytes()).unwrap();
+    assert!(drain(&mut zero, Duration::from_secs(3)).0);
+    // kein JSON, falscher Typ, Befehl vor dem HELLO
+    for f in [raw_frame(0x01, b"{{{ kein json"), raw_frame(0x06, br#"{"req":1}"#), raw_frame(0x01, &[0xFF; 300])] {
+        let mut s = h.raw();
+        s.write_all(&f).unwrap();
+        let (closed, got) = drain(&mut s, Duration::from_secs(3));
+        assert!(closed && got.is_empty(), "kaputter Rahmen: closed={closed}, Antwort {got:?}");
+    }
+    // ein HELLO knapp unter der Grenze mit richtigem Token geht noch
+    let mut ok = h.raw();
+    let pad = "x".repeat(3000);
+    ok.write_all(&raw_frame(0x01, json!({ "token": h.token(), "protocol": 1, "client": pad }).to_string().as_bytes())).unwrap();
+    let (closed, got) = drain(&mut ok, Duration::from_millis(500));
+    assert!(!closed && got.len() > 5 && got[4] == 0x81, "HELLO knapp unter 4 KB wird nicht angenommen");
+    drop(ok);
+    // der Host lebt und bedient richtige Clients
+    let mut c = h.connect();
+    assert!(c.list().is_empty());
+}
+
+#[test]
+fn troepfelnder_client_wird_nach_der_frist_getrennt() {
+    let h = Host::start_with(10_000, &["--hello-ms", "600"]);
+    let mut s = h.raw();
+    // Länge 400, dann ein Byte alle 150 ms: jedes Byte allein käme rechtzeitig, das Ganze nicht
+    let mut wire = vec![144u8, 1, 0, 0, 0x01];
+    wire.extend(std::iter::repeat(b' ').take(60));
+    let t0 = Instant::now();
+    let mut closed_at = None;
+    for b in wire {
+        if s.write_all(&[b]).is_err() {
+            closed_at = Some(t0.elapsed());
+            break;
+        }
+        let (closed, _) = drain(&mut s, Duration::from_millis(150));
+        if closed {
+            closed_at = Some(t0.elapsed());
+            break;
+        }
+    }
+    let at = closed_at.expect("der tröpfelnde Client bleibt verbunden");
+    assert!(at >= Duration::from_millis(500) && at < Duration::from_secs(3), "getrennt nach {at:?}");
+    // der Host lebt weiter
+    let _ok = h.connect();
+}
+
+#[test]
+fn zu_viele_unangemeldete_verbindungen_werden_sofort_geschlossen() {
+    let h = Host::start_with(10_000, &["--hello-ms", "4000"]);
+    // acht stumme Verbindungen belegen alle Plätze …
+    let mut quiet: Vec<TcpStream> = (0..8).map(|_| h.raw()).collect();
+    std::thread::sleep(Duration::from_millis(300));
+    // … die neunte wird gleich geschlossen, nicht erst nach der Frist
+    let mut extra = h.raw();
+    let t0 = Instant::now();
+    assert!(drain(&mut extra, Duration::from_secs(2)).0, "überzählige Verbindung bleibt offen");
+    assert!(t0.elapsed() < Duration::from_secs(1), "nicht sofort geschlossen: {:?}", t0.elapsed());
+    // die stummen werden nicht angefasst, bis ihre Frist um ist
+    assert!(!drain(&mut quiet[0], Duration::from_millis(300)).0);
+    // geben sie die Plätze frei, geht die Anmeldung wieder
+    drop(quiet);
+    let t1 = Instant::now();
+    loop {
+        if let Some(c) = connect_quiet(&h) {
+            drop(c);
+            break;
+        }
+        assert!(t1.elapsed() < Duration::from_secs(5), "Plätze werden nicht frei");
+        std::thread::sleep(Duration::from_millis(100));
+    }
+}
+
+/// Anmeldung, die auch eine Ablehnung (Verbindung zu) aushält
+fn connect_quiet(h: &Host) -> Option<Conn> {
+    let mut s = h.raw();
+    s.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
+    s.write_all(&raw_frame(0x01, json!({ "token": h.token(), "protocol": 1, "client": "test" }).to_string().as_bytes())).unwrap();
+    let mut head = [0u8; 5];
+    s.read_exact(&mut head).ok()?;
+    if head[4] != 0x81 {
+        return None;
+    }
+    let mut rest = vec![0u8; u32::from_le_bytes(head[..4].try_into().unwrap()) as usize - 1];
+    s.read_exact(&mut rest).ok()?;
+    Some(Conn { w: s.try_clone().unwrap(), r: BufReader::new(s), out: Default::default(), exits: Default::default() })
+}
+
+// ---------- Übernahme: nicht im Sekundentakt ----------
+
+#[test]
+fn uebernahme_kurz_nach_der_letzten_wird_abgelehnt() {
+    let h = Host::start(10_000);
+    let mut a = h.connect();
+    let id = a.spawn("cmd.exe /d /k", 80, 24, "");
+    a.until(id, ">");
+    // erste Übernahme (die App „stürzt ab“, eine neue kommt): sofort erlaubt
+    let mut b = h.connect();
+    let t0 = Instant::now();
+    while a.frame().is_some() {
+        assert!(t0.elapsed() < Duration::from_secs(5), "alter Client bleibt verbunden");
+    }
+    assert_eq!(b.list().len(), 1);
+    // der Verdrängte will gleich zurück: abgelehnt, b bleibt
+    assert!(h.connect_with(&h.token()).is_none(), "zweite Übernahme binnen 2 s wird angenommen");
+    assert_eq!(b.list().len(), 1, "der gültige Client wurde verdrängt");
+    // nach der Wartezeit geht es wieder
+    std::thread::sleep(Duration::from_millis(2200));
+    let mut c = h.connect();
+    assert_eq!(c.list().len(), 1);
+    let t1 = Instant::now();
+    while b.frame().is_some() {
+        assert!(t1.elapsed() < Duration::from_secs(5), "b bleibt nach der Übernahme verbunden");
+    }
+}
+
+// ---------- „Nur aufräumen“ ----------
+
+fn cleanup_hello(h: &Host, token: &str) -> TcpStream {
+    let mut s = h.raw();
+    s.write_all(&raw_frame(0x01, json!({ "cleanupToken": token, "protocol": 1, "client": "aufraeumen" }).to_string().as_bytes())).unwrap();
+    s
+}
+
+#[test]
+fn aufraeumen_ohne_client_beendet_sessions_und_host() {
+    let mut h = Host::start(10_000);
+    let mut c = h.connect();
+    let id = c.spawn("cmd.exe /d /k", 80, 24, "");
+    c.until(id, ">");
+    let pid = c.list()[0]["pid"].as_u64().unwrap() as u32;
+    drop(c);
+    std::thread::sleep(Duration::from_millis(400));
+    let mut s = cleanup_hello(&h, &h.token());
+    let (_, got) = drain(&mut s, Duration::from_secs(8));
+    assert!(has_bye(&got), "kein BYE: {got:?}");
+    assert!(h.wait_gone(Duration::from_secs(5)), "Host läuft weiter");
+    assert!(!pid_alive(pid), "Session-Prozess lebt noch");
+    assert!(!h.port_file.exists());
+}
+
+#[test]
+fn aufraeumen_mit_verbundenem_client_aendert_nichts() {
+    let mut h = Host::start(10_000);
+    let mut c = h.connect();
+    let id = c.spawn("cmd.exe /d /k", 80, 24, "");
+    c.until(id, ">");
+    let mut s = cleanup_hello(&h, &h.token());
+    let (closed, got) = drain(&mut s, Duration::from_secs(3));
+    assert!(closed && !has_bye(&got) && got.is_empty(), "closed={closed}, Antwort {got:?}");
+    // der verbundene Client ist unberührt, die Session läuft weiter, der Host lebt
+    assert!(!h.wait_gone(Duration::from_millis(600)));
+    let list = c.list();
+    assert_eq!((list.len(), list[0]["alive"].as_bool()), (1, Some(true)));
+    c.write(id, "echo noch-da-%COMSPEC:~0,1%9\r");
+    c.until(id, "noch-da-C9");
+}
+
+#[test]
+fn aufraeumen_mit_falschem_token_oder_ohne_cleanup_token_tut_nichts() {
+    let mut h = Host::start(10_000);
+    let mut c = h.connect();
+    let id = c.spawn("cmd.exe /d /k", 80, 24, "");
+    c.until(id, ">");
+    drop(c);
+    std::thread::sleep(Duration::from_millis(400));
+    // falsches cleanupToken, und ein älterer Host sähe hier gar kein `token` – beides schließt nur
+    let mut wrong = cleanup_hello(&h, "falsch");
+    let (closed, got) = drain(&mut wrong, Duration::from_secs(3));
+    assert!(closed && got.is_empty());
+    let mut no_token = h.raw();
+    no_token.write_all(&raw_frame(0x01, json!({ "cleanupToken": "", "protocol": 1 }).to_string().as_bytes())).unwrap();
+    assert!(drain(&mut no_token, Duration::from_secs(3)).0);
+    assert!(!h.wait_gone(Duration::from_millis(600)), "Host ist trotz falschem Token beendet");
+    // die Session lebt, ein richtiger Client findet sie
+    let mut c = h.connect();
+    let list = c.list();
+    assert_eq!((list.len(), list[0]["alive"].as_bool()), (1, Some(true)));
 }

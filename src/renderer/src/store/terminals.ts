@@ -8,7 +8,7 @@ import { Unicode11Addon } from '@xterm/addon-unicode11'
 import { WebLinksAddon } from '@xterm/addon-web-links'
 import { api } from '../api'
 import type { AgentKind, Settings, TerminalSettings } from '../../../shared/types'
-import { agentExitLine } from '../../../shared/setupHints'
+import { agentExitLine, shellCodeText } from '../../../shared/setupHints'
 import { findFileLinks, isLocalUrl, keyAction, quotePaths, resolveLinkPath, zoomFont } from '../../../shared/terminalInput'
 import { resolveTheme } from '../terminal/themes'
 import { useSettings } from './settingsStore'
@@ -328,7 +328,7 @@ function wire(): void {
     const e = entries.get(id)
     if (e) e.term.write(`\r\n\x1b[2m— ${agentExitLine(code, e.agent)} —\x1b[0m\r\n`)
   })
-  api.on.shellExit((id, code) => entries.get(id)?.term.write(`\r\n\x1b[2m— ${t('Shell beendet (Code {code})', { code })} —\x1b[0m\r\n`))
+  api.on.shellExit((id, code) => entries.get(id)?.term.write(`\r\n\x1b[2m— ${shellCodeText(code)} —\x1b[0m\r\n`))
   let last = useSettings.getState().s
   useSettings.subscribe((st) => {
     if (st.s?.terminal === last?.terminal && st.s?.scene === last?.scene) return

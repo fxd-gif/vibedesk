@@ -65,6 +65,8 @@ const dict: Record<string, string> = {
   'Claude hat die Aufgabe abgeschlossen.': 'Claude finished the task.',
   '{name} wurde unerwartet beendet': '{name} quit unexpectedly',
   'Der Claude-Prozess hat sich mit einem Fehler verabschiedet.': 'The Claude process exited with an error.',
+  'Der Terminal-Host wurde beendet': 'The terminal host stopped',
+  'Die Sessions darin sind beendet. Starte sie neu – neue Sessions laufen wieder normal.': 'The sessions in it have ended. Restart them – new sessions run normally again.',
   'Neu starten': 'Restart',
   '{name} macht weiter': '{name} is continuing',
   'Das Nutzungslimit ist wieder frei.': 'The usage limit has reset.',

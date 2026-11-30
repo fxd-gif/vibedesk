@@ -7,6 +7,7 @@ import { heldSummary, pushLog, route, staysOpen, trimToasts } from './notifyRule
 import { useFocus } from './focusStore'
 import { sessionAgent, termWin, useSessions } from './sessionStore'
 import { agentName } from '../../../shared/agents'
+import { HOST_LOST } from '../../../shared/setupHints'
 import { useSettings } from './settingsStore'
 import { useUi } from './uiStore'
 import { useWorkflow } from './workflowStore'
@@ -150,6 +151,9 @@ function sessionOnTop(id: string): boolean {
   return ui.open[ui.open.length - 1] === win && !ui.minimized.includes(win)
 }
 
+/** wann die letzte „Terminal-Host beendet“-Karte kam – die übrigen Sessions im selben Atemzug schweigen */
+let hostLostAt = 0
+
 function onStatus(id: string, before: SessionStatus | undefined, now: SessionStatus): void {
   if (before === 'waiting') retract(`waiting:${id}`)
   const name = sessionName(id)
@@ -184,6 +188,13 @@ function onStatus(id: string, before: SessionStatus | undefined, now: SessionSta
     // beim bewussten Schließen verschwindet die Session gleich – dann nichts melden
     setTimeout(() => {
       if (!sessionName(id)) return
+      // Terminal-Host (Beta) weg: alle Sessions enden zugleich – eine einzige Karte (und eine Windows-Meldung) statt je Session
+      if (useSessions.getState().exited[id] === HOST_LOST) {
+        if (Date.now() - hostLostAt < 10_000) return
+        hostLostAt = Date.now()
+        notify({ kind: 'error', key: 'error:host', title: t('Der Terminal-Host wurde beendet'), body: t('Die Sessions darin sind beendet. Starte sie neu – neue Sessions laufen wieder normal.'), actions: [open], onOpen: () => showSession(id) })
+        return
+      }
       notify({
         kind: 'error',
         key: `error:${id}`,

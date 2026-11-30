@@ -11,7 +11,7 @@ import { useUi } from '../store/uiStore'
 import { useWorkflow } from '../store/workflowStore'
 import { doingOf } from '../store/workflowReducer'
 import type { SessionInfo } from '../../../shared/types'
-import { sessionExitText } from '../../../shared/setupHints'
+import { HOST_LOST, sessionExitText } from '../../../shared/setupHints'
 import { agentName, agentOf } from '../../../shared/agents'
 import { openSetup } from './ToolSetup'
 import { shortUrl, usePreview } from '../store/previewStore'
@@ -223,7 +223,7 @@ export function TerminalWindow({ session }: { session: SessionInfo }): React.JSX
           <span className="dim" style={{ maxWidth: 420 }}>
             {sessionExitText(exitCode, agent)}
           </span>
-          {exitCode !== 0 && claude && (
+          {exitCode !== 0 && exitCode !== HOST_LOST && claude && (
             <button className="btn" onClick={openSetup}>
               {t('Einrichtung')}
             </button>
