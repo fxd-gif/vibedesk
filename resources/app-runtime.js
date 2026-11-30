@@ -41,6 +41,14 @@
     fail({ message: e.message, lineno: inApp && e.lineno ? e.lineno - 1 : e.lineno }, inApp ? 'app.js' : '')
   })
   window.addEventListener('unhandledrejection', (e) => fail(e.reason, ''))
+  // Was die Sicherheitsrichtlinie blockiert (Netz, fremde Bilder, eval …), als Fehler melden – sonst fehlt es nur still
+  const blocked = new Set()
+  document.addEventListener('securitypolicyviolation', (e) => {
+    const what = `${e.effectiveDirective || e.violatedDirective}: ${String(e.blockedURI || 'inline').slice(0, 120)}`
+    if (blocked.has(what) || blocked.size >= 20) return
+    blocked.add(what)
+    fail({ message: `${tr('Von der Sicherheitsrichtlinie blockiert', 'Blocked by the security policy')} (${what})` }, '')
+  })
 
   // ---------- Brücke zu VibeDesk ----------
   let nextReq = 1

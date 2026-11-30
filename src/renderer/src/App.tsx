@@ -91,7 +91,7 @@ import { wireCountAsk } from './store/countAsk'
 import { onScreen, useScreen } from './store/screenStore'
 import { useApps, wireApps } from './store/appsStore'
 import { AppWindow } from './windows/AppWindow'
-import { appWin } from '../../shared/apps'
+import { appWin, rectsToKeep } from '../../shared/apps'
 
 
 const initials = (n: string): string => {
@@ -260,7 +260,9 @@ export default function App(): React.JSX.Element {
       clearTimeout(saveTimer.current)
       saveTimer.current = setTimeout(() => {
         const s = useUi.getState()
-        const rects = Object.fromEntries(Object.entries(s.rects).filter(([id]) => !id.startsWith('term:') && !id.startsWith('shell:')))
+        // ohne Terminals/Shells und ohne Plätze gelöschter Werkzeug-Fenster
+        const apps = useApps.getState()
+        const rects = rectsToKeep(s.rects, apps.loaded ? apps.list.map((a) => a.id) : null)
         // Fenster auf dem zweiten Bildschirm zählen als offen – ohne den Monitor gehen sie beim nächsten Start hier auf
         const second = useScreen.getState().items.map((x) => x.id)
         const visiblePanels = [...new Set([...s.open, ...second])].filter((id) => PANEL_IDS.includes(id)) as PanelId[]

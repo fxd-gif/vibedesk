@@ -1,3 +1,4 @@
+import fs from 'fs'
 export const HOOK_EVENTS = [
   'UserPromptSubmit',
   'PreToolUse',
@@ -70,6 +71,27 @@ export function supportsExecHooks(version: string | null | undefined): boolean {
 
 export const BRAIN_SERVER = 'vibedesk-brain'
 
+/** Diese Werkzeuge löschen unwiederbringlich – sie laufen über die normale Freigabe von Claude Code (kein ask: „nicht mehr fragen“ bleibt möglich) */
+export const CONFIRM_TOOLS: readonly string[] = ['desk_app_delete', 'desk_scene_delete']
+
+const toolNameCache = new Map<string, string[]>()
+/** Namen aller Werkzeuge des VibeDesk-MCP-Servers aus mcp-tools.json (Gehirn + Desktop); [] wenn unlesbar */
+export function mcpToolNames(specFile: string): string[] {
+  const known = toolNameCache.get(specFile)
+  if (known) return known
+  try {
+    const spec = JSON.parse(fs.readFileSync(specFile, 'utf8')) as { brainTools?: { name?: unknown }[]; deskTools?: { name?: unknown }[] }
+    const names = [...(spec.brainTools ?? []), ...(spec.deskTools ?? [])].map((t) => t.name).filter((n): n is string => typeof n === 'string' && /^[a-z_]+$/.test(n))
+    toolNameCache.set(specFile, names)
+    return names
+  } catch {
+    return []
+  }
+}
+
+/** Freigaben ohne Rückfrage: jedes Werkzeug einzeln (mcp__<server>__<werkzeug>), außer den löschenden */
+export const brainAllowList = (tools: readonly string[]): string[] => tools.filter((n) => !CONFIRM_TOOLS.includes(n)).map((n) => `mcp__${BRAIN_SERVER}__${n}`)
+
 /**
  * Claude-Code-Settings, deren Hooks jedes Event an den VibeDesk-Forwarder geben.
  * statusLine: VibeDesk-Statuszeile (liest die Abo-Limits); padding der eigenen Statuszeile bleibt erhalten.
@@ -81,7 +103,7 @@ export const BRAIN_SERVER = 'vibedesk-brain'
 export function buildHookSettings(
   nodeExe: string,
   forwarderPath: string,
-  opts: { brain?: boolean; statusLine?: { path: string; padding?: number }; native?: NativeBridge | null; claudeVersion?: string | null } = {}
+  opts: { brain?: boolean; brainTools?: readonly string[]; statusLine?: { path: string; padding?: number }; native?: NativeBridge | null; claudeVersion?: string | null } = {}
 ): object {
   const native = (mode: 'hook' | 'statusline'): string | null => (opts.native ? nativeCommand(opts.native.exe, mode) : null)
   const run = supportsExecHooks(opts.claudeVersion)
@@ -105,8 +127,10 @@ export function buildHookSettings(
         }
       }
     : {}
-  // Gehirn-Werkzeuge ohne Rückfrage – sie lesen und schreiben nur Notizen in .vibedesk/brain
-  return opts.brain ? { hooks, ...statusLine, permissions: { allow: [`mcp__${BRAIN_SERVER}`] } } : { hooks, ...statusLine }
+  // VibeDesk-Werkzeuge ohne Rückfrage (Notizen, Fenster, Szene …) – außer denen, die etwas löschen (CONFIRM_TOOLS).
+  // Bewusst keine Pauschalfreigabe mcp__vibedesk-brain: die schlösse auch desk_app_delete/desk_scene_delete ein.
+  const allow = opts.brain ? brainAllowList(opts.brainTools ?? []) : []
+  return allow.length ? { hooks, ...statusLine, permissions: { allow } } : { hooks, ...statusLine }
 }
 
 /** Eigene Statuszeile aus den Claude-Code-Settings (Projekt lokal > Projekt > Nutzer) – nur der Typ „command“ */

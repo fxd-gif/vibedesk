@@ -5,18 +5,20 @@ import fs from 'fs'
 import path from 'path'
 import { checkLivingCode, cleanLivingName, imageSize, LIVING_IMAGE_EXT, LIVING_IMAGE_MAX, LIVING_MAX, livingSlug, validLivingId, type LivingScene, type LivingStatus } from '../shared/living'
 import { readJson, writeJsonAtomic } from './jsonFile'
+import { NOSNIFF, OnceScripts, scriptToken } from './onceScripts'
 
 /** Kein Netz, keine fremden Skripte: nur die Laufzeit und das Szenen-Skript aus demselben Ordner */
 export const LIVING_CSP = "default-src 'none'; script-src vibedesk-scene:; img-src vibedesk-scene: data: blob:; style-src 'unsafe-inline'"
 
-const INDEX = (s: Pick<LivingScene, 'image' | 'imageSize'>): string =>
+/** token: Einmal-Zeichen für scene.js (onceScripts.ts) – das Skript gibt es je Laden der Seite nur einmal */
+const INDEX = (s: Pick<LivingScene, 'image' | 'imageSize'>, token: string): string =>
   [
     '<!doctype html>',
     `<html data-image="${s.image ? 1 : 0}" data-w="${s.imageSize?.w ?? 0}" data-h="${s.imageSize?.h ?? 0}">`,
     '<head><meta charset="utf-8"><style>html,body{margin:0;height:100%;overflow:hidden;background:#0b0d12}canvas{position:fixed;inset:0;width:100vw;height:100vh;display:block}</style>',
     // crossorigin: Im Sandbox-iframe gilt alles als fremd – ohne CORS meldet onerror nur „Script error.“
     '<script src="runtime.js" crossorigin="anonymous"></script></head>',
-    '<body><script src="scene.js" crossorigin="anonymous"></script><script src="start.js" crossorigin="anonymous"></script></body></html>'
+    `<body><script src="scene.js?t=${token}" crossorigin="anonymous"></script><script src="start.js" crossorigin="anonymous"></script></body></html>`
   ].join('')
 
 export interface SaveInput {
@@ -32,6 +34,7 @@ export class LivingStore {
   private last = new Map<string, LivingStatus>()
   /** Vorschau einer geteilten Szene vor dem Übernehmen – nur im Speicher, immer nur eine */
   private preview: { token: string; code: string } | null = null
+  private once = new OnceScripts()
 
   constructor(
     private dir: string,
@@ -71,6 +74,8 @@ export class LivingStore {
     const err = checkLivingCode(input.code)
     if (err) throw new Error(err)
     const name = cleanLivingName(input.name)
+    if (input.id !== undefined && input.id !== null && input.id !== '' && !validLivingId(input.id))
+      throw new Error(`Ungültige id ${JSON.stringify(String(input.id)).slice(0, 60)} – nimm die id aus desk_scene_list, ohne id wird eine neue Szene angelegt.`)
     let id = validLivingId(input.id) ? input.id : ''
     const old = id ? this.meta(id) : null
     if (id && !old) throw new Error(`Keine Szene mit der id „${id}“. Ohne id wird eine neue angelegt.`)
@@ -146,7 +151,7 @@ export class LivingStore {
     const [id, file] = parts
     if (parts.length !== 2) return new Response('not found', { status: 404 })
     // dns-prefetch aus: auch über Namensauflösung soll nichts hinausgehen
-    const headers = (type: string): HeadersInit => ({ 'content-type': type, 'content-security-policy': LIVING_CSP, 'access-control-allow-origin': '*', 'cache-control': 'no-store', 'x-dns-prefetch-control': 'off' })
+    const headers = (type: string): HeadersInit => ({ 'content-type': type, 'content-security-policy': LIVING_CSP, 'access-control-allow-origin': '*', 'cache-control': 'no-store', 'x-dns-prefetch-control': 'off', ...NOSNIFF })
     const read = (f: string): ArrayBuffer | null => {
       try {
         const b = fs.readFileSync(f)
@@ -165,16 +170,17 @@ export class LivingStore {
       // Vorschau: dieselbe Seite, dieselbe CSP, nur ohne Bild
       const pv = this.preview
       if (!pv || pv.token !== id) return new Response('not found', { status: 404 })
-      if (file === 'index.html') return new Response(INDEX({ image: null, imageSize: null }), { headers: headers('text/html; charset=utf-8') })
+      if (file === 'index.html') return new Response(INDEX({ image: null, imageSize: null }, this.once.issue(`living-preview/${id}`, ['scene.js'])), { headers: headers('text/html; charset=utf-8') })
       if (file === 'runtime.js' || file === 'start.js') return runtime()
-      if (file === 'scene.js') return new Response(pv.code, { headers: headers('text/javascript; charset=utf-8') })
+      if (file === 'scene.js' && this.once.take(`living-preview/${id}`, 'scene.js', scriptToken(url))) return new Response(pv.code, { headers: headers('text/javascript; charset=utf-8') })
       return new Response('not found', { status: 404 })
     }
     const meta = validLivingId(id) ? this.meta(id) : null
     if (!meta) return new Response('not found', { status: 404 })
-    if (file === 'index.html') return new Response(INDEX(meta), { headers: headers('text/html; charset=utf-8') })
+    if (file === 'index.html') return new Response(INDEX(meta, this.once.issue(`living/${id}`, ['scene.js'])), { headers: headers('text/html; charset=utf-8') })
     if (file === 'runtime.js' || file === 'start.js') return runtime()
     if (file === 'scene.js') {
+      if (!this.once.take(`living/${id}`, 'scene.js', scriptToken(url))) return new Response('not found', { status: 404 })
       const js = read(path.join(this.sceneDir(id), 'scene.js'))
       return js ? new Response(js, { headers: headers('text/javascript; charset=utf-8') }) : new Response('not found', { status: 404 })
     }

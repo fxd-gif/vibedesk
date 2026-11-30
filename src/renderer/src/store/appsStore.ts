@@ -13,7 +13,8 @@ import { alert, prompt } from './dialogStore'
 import { promptProject } from './sessionPrompt'
 import { t } from '../../../shared/i18n'
 
-export const useApps = create<{ list: DeskApp[] }>(() => ({ list: [] }))
+/** loaded: Liste einmal da – vorher weiß niemand, welche Fenster es gibt (App.tsx merkt sich dann alle Plätze) */
+export const useApps = create<{ list: DeskApp[]; loaded: boolean }>(() => ({ list: [], loaded: false }))
 
 export const appOf = (id: string): DeskApp | undefined => useApps.getState().list.find((a) => a.id === id)
 
@@ -42,9 +43,9 @@ let wired = false
 export function wireApps(): void {
   if (wired) return
   wired = true
-  void api.apps.list().then((list) => useApps.setState({ list }))
+  void api.apps.list().then((list) => useApps.setState({ list, loaded: true }))
   api.on.appsChanged((list) => {
-    useApps.setState({ list })
+    useApps.setState({ list, loaded: true })
     // gelöschte Fenster schließen
     const ui = useUi.getState()
     for (const w of ui.open) if (w.startsWith('app:') && !list.some((a) => appWin(a.id) === w)) ui.closeWin(w)
@@ -52,7 +53,7 @@ export function wireApps(): void {
   api.on.appOpen((id) => {
     // die Liste kommt per appsChanged – kurz warten, falls sie noch unterwegs ist
     if (appOf(id)) openApp(id)
-    else void api.apps.list().then((list) => (useApps.setState({ list }), openApp(id)))
+    else void api.apps.list().then((list) => (useApps.setState({ list, loaded: true }), openApp(id)))
   })
   api.on.appRect((req, id) => {
     openApp(id)

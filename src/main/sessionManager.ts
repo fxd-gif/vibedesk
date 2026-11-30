@@ -7,7 +7,7 @@ import { claudeMissingMessage } from '../shared/setupHints'
 import { AGENT_DEFAULT_CMD, agentCommand, agentMissingMessage, parseAgent } from '../shared/agents'
 import { AgentActivity, type ActivityStatus } from '../shared/agentActivity'
 import type { AgentKind, Project, SessionInfo, ShellInfo } from '../shared/types'
-import { buildBrainMcpConfig, buildHookSettings, userStatusLine, type NativeBridge } from './hookSettings'
+import { buildBrainMcpConfig, buildHookSettings, mcpToolNames, userStatusLine, type NativeBridge } from './hookSettings'
 
 export interface PtyLike {
   onData(cb: (d: string) => void): void
@@ -168,7 +168,7 @@ export class SessionManager {
     const native = this.o.native?.() ?? null
     // Die Version gilt nur für das claude aus dem PATH – ein anderer Befehl (VIBEDESK_CLAUDE_CMD) bekommt die Shell-Form
     const claudeVersion = cmd === 'claude' ? (this.o.claudeVersion?.() ?? null) : null
-    fs.writeFileSync(settingsFile, JSON.stringify(buildHookSettings(this.o.nodeExe, this.o.forwarderPath, { brain: mcp, statusLine, native, claudeVersion })))
+    fs.writeFileSync(settingsFile, JSON.stringify(buildHookSettings(this.o.nodeExe, this.o.forwarderPath, { brain: mcp, brainTools: mcp ? mcpToolNames(path.join(path.dirname(this.o.brain!.mcpPath), 'mcp-tools.json')) : undefined, statusLine, native, claudeVersion })))
     let mcpFile: string | undefined
     if (mcp) {
       mcpFile = path.join(this.o.tmpDir, `session-${id}-mcp.json`)

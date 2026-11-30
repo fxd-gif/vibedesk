@@ -2,9 +2,9 @@
 // Dazu die IPC-Seite für den Renderer (Liste, Löschen, Status, eigener Speicher, Gehirn-Notizen lesen).
 import { randomUUID } from 'crypto'
 import { ipcMain, type BrowserWindow } from 'electron'
-import { validAppId, type AppStatus } from '../shared/apps'
+import { cleanAppError, validAppId, type AppStatus } from '../shared/apps'
 import type { ToolResult } from './livingTools'
-import type { AppStore } from './appStore'
+import { STORE_ERR, type AppStore } from './appStore'
 
 interface Deps {
   store: AppStore
@@ -26,11 +26,11 @@ export function createAppTools(d: Deps) {
   ipcMain.handle('apps:list', () => d.store.list())
   ipcMain.handle('apps:delete', (_e, id: unknown) => remove(id))
   ipcMain.on('apps:status', (_e, s: AppStatus) => {
-    if (s && validAppId(s.id) && typeof s.rev === 'number') d.store.report({ id: s.id, rev: s.rev, ok: !!s.ok, error: typeof s.error === 'string' ? s.error.slice(0, 600) : undefined })
+    if (s && validAppId(s.id) && typeof s.rev === 'number') d.store.report({ id: s.id, rev: s.rev, ok: !!s.ok, error: cleanAppError(s.error) ?? undefined })
   })
   ipcMain.handle('apps:storeGet', (_e, id: unknown, key: unknown) => (validAppId(id) && typeof key === 'string' ? d.store.storeGet(id, key) : undefined))
   ipcMain.handle('apps:storeSet', (_e, id: unknown, key: unknown, value: unknown) => {
-    if (!validAppId(id) || typeof key !== 'string') throw new Error('ungültig')
+    if (!validAppId(id) || typeof key !== 'string') throw new Error(STORE_ERR + 'bad-key')
     d.store.storeSet(id, key, value === null ? undefined : value)
     return true
   })
@@ -49,10 +49,10 @@ export function createAppTools(d: Deps) {
     return true
   }
 
-  async function create(a: Record<string, unknown>): Promise<ToolResult> {
+  async function create(a: Record<string, unknown>, sid?: string): Promise<ToolResult> {
     let app
     try {
-      app = d.store.save({ id: a.id, name: a.name, hint: a.hint, html: a.html, code: a.code, css: a.css, w: a.w, h: a.h })
+      app = d.store.save({ id: a.id, name: a.name, hint: a.hint, html: a.html, code: a.code, css: a.css, w: a.w, h: a.h, by: sid })
     } catch (err) {
       return { text: err instanceof Error ? err.message : String(err), isError: true }
     }
@@ -97,10 +97,10 @@ export function createAppTools(d: Deps) {
   }
 
   /** desk_app_* → Ergebnis für Claude; null = kein Fenster-Werkzeug */
-  return async function appTool(tool: string, a: Record<string, unknown>): Promise<ToolResult | null> {
+  return async function appTool(tool: string, a: Record<string, unknown>, sid?: string): Promise<ToolResult | null> {
     switch (tool) {
       case 'desk_app_create':
-        return create(a)
+        return create(a, sid)
       case 'desk_app_snapshot':
         return snapshot(a)
       case 'desk_app_list': {

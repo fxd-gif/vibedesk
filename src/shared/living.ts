@@ -32,7 +32,9 @@ export interface LivingStatus {
 
 export const isLivingScene = (scene: string | undefined): boolean => !!scene && scene.startsWith(LIVING_PREFIX)
 export const livingId = (scene: string): string => scene.slice(LIVING_PREFIX.length)
-export const validLivingId = (id: unknown): id is string => typeof id === 'string' && /^[a-z0-9][a-z0-9-]{0,47}$/.test(id)
+/** Namen, die Windows als Gerät liest (con, nul, com1 …) – als Ordner unbrauchbar */
+const WIN_RESERVED = /^(con|prn|aux|nul|com[1-9]|lpt[1-9])$/
+export const validLivingId = (id: unknown): id is string => typeof id === 'string' && /^[a-z0-9][a-z0-9-]{0,47}$/.test(id) && !WIN_RESERVED.test(id)
 
 /** Name → Kennung für Ordner und URL (nur a–z, 0–9, -) */
 export function livingSlug(name: string): string {
@@ -46,7 +48,8 @@ export function livingSlug(name: string): string {
     .replace(/[^a-z0-9]+/g, '-')
     .replace(/^-+|-+$/g, '')
     .slice(0, 40)
-  return s || 'szene'
+  // „Con“ oder „Nul“ als Name: als Ordner unter Windows unmöglich – dann mit Anhang
+  return WIN_RESERVED.test(s) ? `${s}-1` : s || 'szene'
 }
 
 /** Share-Code einer Szene höchstens so lang (komprimiert) – reicht für ein großes Skript, bleibt kopierbar */

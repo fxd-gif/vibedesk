@@ -247,6 +247,8 @@ app.whenReady().then(async () => {
   const living = new LivingStore(join(userData, 'living'), app.isPackaged ? join(process.resourcesPath, 'living-runtime.js') : join(app.getAppPath(), 'resources', 'living-runtime.js'))
   const res = (f: string): string => (app.isPackaged ? join(process.resourcesPath, f) : join(app.getAppPath(), 'resources', f))
   const apps = new AppStore(join(userData, 'apps'), res('app-runtime.js'), res('app-runtime.css'))
+  // vd.store schreibt gebündelt – beim Beenden nichts verlieren
+  app.on('will-quit', () => apps.flush())
   // Handy-Begleiter: dieselben eingebetteten Schriften wie die Werkzeug-Fenster
   try {
     setCompanionFonts(fontFaceRules(fs.readFileSync(res('app-runtime.css'), 'utf8')))
@@ -262,7 +264,7 @@ app.whenReady().then(async () => {
     const f = sceneFile(scenesDir, req.url)
     if (!f) return new Response('not found', { status: 404 })
     const res = await net.fetch(pathToFileURL(f).toString())
-    return new Response(res.body, { status: res.status, headers: { 'content-type': res.headers.get('content-type') ?? 'image/*', 'access-control-allow-origin': '*' } })
+    return new Response(res.body, { status: res.status, headers: { 'content-type': res.headers.get('content-type') ?? 'image/*', 'access-control-allow-origin': '*', 'x-content-type-options': 'nosniff' } })
   })
   registerSceneIpc(scenesDir)
 
@@ -438,7 +440,7 @@ app.whenReady().then(async () => {
   const deskTool = async (tool: string, args: Record<string, unknown>, sid: string): Promise<BrainResult> => {
     const lt = await livingTool(tool, args)
     if (lt) return lt
-    const at = await appTool(tool, args)
+    const at = await appTool(tool, args, sid)
     if (at) return at
     const st = sessionTool(tool, args, sid)
     if (st) return st

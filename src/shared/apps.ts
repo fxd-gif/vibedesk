@@ -14,6 +14,8 @@ export interface DeskApp {
   createdAt: number
   /** ändert sich bei jedem Speichern – lädt das Fenster neu */
   rev: number
+  /** Session, die das Fenster zuletzt gebaut oder geändert hat – „Claude reparieren lassen“ geht dorthin */
+  by?: string
 }
 
 /** Rückmeldung eines laufenden Werkzeug-Fensters */
@@ -50,6 +52,29 @@ export const appSize = (w: unknown, h: unknown): { w: number; h: number } => ({ 
 
 export function cleanAppText(raw: unknown, max: number): string {
   return typeof raw === 'string' ? raw.replace(/[\r\n\t]+/g, ' ').trim().slice(0, max) : ''
+}
+
+/** Fehlertext aus einem laufenden Werkzeug-Fenster: kommt aus dessen Code, also nur Text – eine Zeile, ohne Steuerzeichen, gekürzt */
+export const APP_ERROR_MAX = 600
+export function cleanAppError(raw: unknown): string | null {
+  if (typeof raw !== 'string') return null
+  const s = raw
+    // Steuerzeichen, Zeilen-/Absatztrenner und Richtungswechsel (Bidi) – nichts, was eine Zeile umbricht oder Text versteckt
+    .replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029\u200e\u200f\u202a-\u202e\u2066-\u2069]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, APP_ERROR_MAX)
+  return s || null
+}
+
+/** Schlüssel für vd.store: 1–100 Zeichen, nichts, was an Object.prototype rührt */
+export const validStoreKey = (key: unknown): key is string => typeof key === 'string' && key.length >= 1 && key.length <= 100 && !['__proto__', 'constructor', 'prototype'].includes(key)
+
+/** Fensterplätze zum Merken: keine Terminals/Shells, keine Werkzeug-Fenster, die es nicht mehr gibt (apps: null = Liste noch unbekannt) */
+export function rectsToKeep<T>(rects: Record<string, T>, apps: readonly string[] | null): Record<string, T> {
+  return Object.fromEntries(
+    Object.entries(rects).filter(([id]) => !id.startsWith('term:') && !id.startsWith('shell:') && !(isAppWin(id) && apps && !apps.includes(id.slice(APP_WIN.length))))
+  )
 }
 
 /** Prüft, was Claude schickt. Meldung für Claude oder null. */
