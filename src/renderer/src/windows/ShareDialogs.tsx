@@ -4,6 +4,7 @@ import { Icon } from '../desktop/icons'
 import { DISCORD_LIMIT, riskyFiles, SHARE_KIND_LABEL } from '../../../shared/shareCode'
 import type { Project, SkillTarget } from '../../../shared/types'
 import { SCENES } from '../ambience/sceneParams'
+import { useNoFocus } from '../ambience/LivingScene'
 import { alert, confirm } from '../store/dialogStore'
 import { useSettings } from '../store/settingsStore'
 import { startImport, useShare, type PendingImport } from '../store/shareStore'
@@ -285,6 +286,8 @@ function ScenePreview({ code }: { code: string }): React.JSX.Element {
   const ref = useRef<HTMLIFrameElement>(null)
   const [token, setToken] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
+  // eine fremde Szene darf dir auch in der Vorschau nicht die Tastatur wegnehmen
+  useNoFocus(ref, token)
 
   useEffect(() => {
     let tok: string | null = null
@@ -316,7 +319,7 @@ function ScenePreview({ code }: { code: string }): React.JSX.Element {
   return (
     <>
       {token ? (
-        <iframe ref={ref} className="share-scene-frame" src={`vibedesk-scene://living-preview/${encodeURIComponent(token)}/index.html`} sandbox="allow-scripts" title={t('Vorschau')} tabIndex={-1} data-testid="share-scene-preview" />
+        <iframe ref={ref} className="share-scene-frame" src={`vibedesk-scene://living-preview/${encodeURIComponent(token)}/index.html`} sandbox="allow-scripts" title={t('Vorschau')} tabIndex={-1} inert data-testid="share-scene-preview" />
       ) : (
         <div className="share-scene-frame" />
       )}

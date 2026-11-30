@@ -1,6 +1,6 @@
 // Lebende Szene hinter dem Desktop: Claudes Szenen-Skript im Sandbox-iframe (kein Zugriff auf VibeDesk).
 // Die Maus kommt per postMessage dazu, auch wenn sie über einem Fenster ist – Schnee weicht dem Zeiger aus.
-import { useEffect, useRef } from 'react'
+import { useEffect, useRef, type RefObject } from 'react'
 import { create } from 'zustand'
 import { t } from '../../../shared/i18n'
 import type { LivingScene } from '../../../shared/living'
@@ -20,11 +20,53 @@ export function wireLiving(): void {
   api.on.livingChanged((list) => useLiving.setState({ list, loaded: true }))
 }
 
+/**
+ * Ein Szenen-Rahmen braucht nie die Tastatur (die Maus kommt per postMessage). Ruft das Skript darin trotzdem focus()
+ * auf – das kommt auch an `inert` vorbei –, bekommt das Element den Fokus sofort zurück, das ihn vorher hatte.
+ * So landet nichts, was du im Terminal tippst, in einer Szene, auch nicht in einer aus einem fremden Share-Code.
+ */
+export function useNoFocus(ref: RefObject<HTMLIFrameElement | null>, dep: unknown): void {
+  useEffect(() => {
+    const frame = ref.current
+    if (!frame) return
+    let last: HTMLElement | null = null
+    const check = (): void => {
+      const a = document.activeElement
+      if (a !== frame) {
+        if (a instanceof HTMLElement && a !== document.body) last = a
+        return
+      }
+      if (last?.isConnected) last.focus({ preventScroll: true })
+      else frame.blur()
+    }
+    check()
+    const onFocusIn = (e: FocusEvent): void => {
+      if (e.target === frame) return check()
+      if (e.target instanceof HTMLElement) last = e.target
+    }
+    // Holt sich der Rahmen (eigener Prozess) den Fokus, kommt hier kein focusin an: Dieses Fenster verliert ihn nur,
+    // und activeElement steht dann schon auf dem Rahmen – wie beim Fokuswächter der Werkzeug-Fenster
+    const later = (): void => void setTimeout(check, 0)
+    window.addEventListener('blur', later)
+    window.addEventListener('focus', later)
+    frame.addEventListener('focus', check)
+    document.addEventListener('focusin', onFocusIn, true)
+    return () => {
+      window.removeEventListener('blur', later)
+      window.removeEventListener('focus', later)
+      frame.removeEventListener('focus', check)
+      document.removeEventListener('focusin', onFocusIn, true)
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [dep])
+}
+
 export function LivingSceneView({ scene, paused }: { scene: LivingScene; paused?: boolean }): React.JSX.Element {
   const ref = useRef<HTMLIFrameElement>(null)
   const mode = useSettings((x) => x.s?.energySaver)
   const saver = saverActive(mode, useOnBattery())
   const src = `vibedesk-scene://living/${encodeURIComponent(scene.id)}/index.html?rev=${scene.rev}`
+  useNoFocus(ref, src)
 
   // Nachrichten an die Szene
   const post = (msg: Record<string, unknown>): void => ref.current?.contentWindow?.postMessage(msg, '*')
@@ -93,5 +135,6 @@ export function LivingSceneView({ scene, paused }: { scene: LivingScene; paused?
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [paused, saver, src])
 
-  return <iframe ref={ref} className="living-scene" src={src} sandbox="allow-scripts" title={scene.name} tabIndex={-1} aria-hidden="true" data-testid="living-scene" />
+  // inert: Die Szene braucht nie Eingaben – gegen focus() aus dem Skript hilft erst useNoFocus
+  return <iframe ref={ref} className="living-scene" src={src} sandbox="allow-scripts" title={scene.name} tabIndex={-1} aria-hidden="true" inert data-testid="living-scene" />
 }

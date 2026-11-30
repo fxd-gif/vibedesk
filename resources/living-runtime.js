@@ -42,6 +42,10 @@
   }
   window.addEventListener('error', (e) => fail({ message: e.message, lineno: e.lineno }))
   window.addEventListener('unhandledrejection', (e) => fail(e.reason || 'Promise abgelehnt'))
+  // Was die Sicherheitsrichtlinie blockiert (Netz, fremde Bilder …), als Fehler melden – sonst fehlt es nur still
+  document.addEventListener('securitypolicyviolation', (e) =>
+    fail({ message: `Von der Sicherheitsrichtlinie blockiert (${e.effectiveDirective || e.violatedDirective}: ${String(e.blockedURI || 'inline').slice(0, 120)})` })
+  )
 
   // ---------- Hilfen ----------
   const clamp = (v, a, b) => (v < a ? a : v > b ? b : v)
