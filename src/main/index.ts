@@ -91,8 +91,10 @@ let splash: SplashWindow | null = null
 let pendingAddon: string | null = addonPathFromArgv(process.argv)
 
 // Nur eine Instanz: ein zweites "vibe" holt das bestehende Fenster nach vorne
-// Ohne feste App-ID zeigt Windows keine Benachrichtigungen (im Installer setzt electron-builder dieselbe)
-if (process.platform === 'win32') app.setAppUserModelId('dev.vibedesk.app')
+// Ohne feste App-ID zeigt Windows keine Benachrichtigungen (im Installer setzt electron-builder dieselbe).
+// Test- und Entwicklerinstanzen (electron.exe aus node_modules) bekommen eine eigene: Gibt es im Startmenü eine
+// Verknüpfung auf electron.exe mit der ID der App, zeigt Windows deren Meldungen sonst unter „Electron“ statt „VibeDesk“
+if (process.platform === 'win32') app.setAppUserModelId(app.isPackaged ? 'dev.vibedesk.app' : 'dev.vibedesk.app.dev')
 
 // Eine zweite Instanz darf nichts starten – sie würde endpoint.json mit ihrem Port überschreiben und Hooks/Gehirn kappen
 const primary = app.requestSingleInstanceLock()
