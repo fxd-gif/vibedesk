@@ -7,6 +7,8 @@ Abschnitte: `### Neu`, `### Verbessert`, `### Entfernt`
 
 ## Unveröffentlicht
 
+## 2.1.0
+
 ### Neu
 
 - **Lichter gegenüber:** Hinter dem Regen liegt die Stadt – und jede deiner Sessions ist dort ein erleuchtetes Fenster. Grün flackert leise, solange Claude arbeitet, Bernstein atmet, wenn Claude auf dich wartet, und wirft dabei warmes Licht auf die Scheibe, Blau heißt fertig, Rot Fehler. In den Regentropfen siehst du die Fenster scharf, im Beschlag als weichen Schein. Jede Session behält ihr Fenster, solange sie läuft. Im Sparmodus leuchten die Lichter ruhig, ohne zu flackern; abschalten kannst du sie in der Atmosphäre („Sessions als Lichter in der Szene“)
@@ -19,7 +21,7 @@ Abschnitte: `### Neu`, `### Verbessert`, `### Entfernt`
 
 ### Verbessert
 
-- **Werkzeug-Fenster und geteilte Szenen sicherer:** Fenster, die Claude für dich baut, und lebende Szenen – auch solche aus einem Share-Code von jemand anderem – kommen jetzt wirklich nicht ins Netz, auch nicht auf Umwegen über eingebettete Rahmen. Löschen eines Fensters oder einer Szene fragt Claude erst bei dir nach. Ein Werkzeug-Fenster nimmt dir nicht mehr die Tastatur weg, während du im Terminal tippst – und ein Klick hinein holt es nach vorn. Lebende Szenen, auch in der Vorschau eines Share-Codes, bekommen die Tastatur nie. „Claude reparieren lassen“ gibt den Fehlertext des Fensters nur noch als Daten weiter, an die Session, die das Fenster gebaut hat. Versucht eine Szene, etwas aus dem Netz zu laden, meldet sie das jetzt als Fehler, statt still leer zu bleiben – so kann Claude es reparieren.
+- **Werkzeug-Fenster und geteilte Szenen sicherer:** Fenster, die Claude für dich baut, und lebende Szenen – auch solche aus einem Share-Code von jemand anderem – kommen jetzt wirklich nicht ins Netz, auch nicht auf Umwegen über eingebettete Rahmen. Löschen eines Fensters oder einer Szene fragt Claude erst bei dir nach. Ein Werkzeug-Fenster nimmt dir nicht mehr die Tastatur weg, während du im Terminal tippst – und ein Klick hinein holt es nach vorn. Lebende Szenen, auch in der Vorschau eines Share-Codes, bekommen die Tastatur nie. „Claude reparieren lassen“ gibt den Fehlertext des Fensters nur noch als Daten weiter, an die Session, die das Fenster gebaut hat. Versucht eine Szene, etwas aus dem Netz zu laden, meldet sie das jetzt als Fehler, statt still leer zu bleiben – so kann Claude es reparieren. Und der Schnappschuss, mit dem Claude ein Fenster prüft, ist auch bei hohen Fenstern auf großen Bildschirmen gut lesbar: Er wird jetzt auch an der langen Kante begrenzt, nicht nur in der Breite.
 - **Statusleiste startet Git seltener:** Im Studio-Aufbau fragte die Statusleiste alle 5 Sekunden zwei Git-Befehle ab – unter Windows jedes Mal ein neuer Prozess. Jetzt fragt sie nur so oft, solange Claude arbeitet, sonst alle 30 Sekunden und sofort, wenn eine Runde fertig ist oder du zurück ins Fenster kommst. Das sind im Leerlauf rund 80 % weniger Git-Starts
 - **Discord zeigt wieder, was Claude gerade tut:** Startete VibeDesk vor Discord – etwa beim Hochfahren –, konnten zwei Verbindungen entstehen. Discord zeigte dann stundenlang den ersten Stand, meist „bereit“, obwohl Claude längst arbeitete. Jetzt gibt es immer genau eine Verbindung, und reißt sie ab oder antwortet Discord nicht mehr, baut VibeDesk sie von selbst neu auf
 - **Zweiter Knopf in deiner Discord-Anzeige:** Wer sieht, dass du mit VibeDesk vibecodest, findet neben „VibeDesk holen“ jetzt auch „Auf GitHub ansehen“ – solange du keinen eigenen Knopf gesetzt hast

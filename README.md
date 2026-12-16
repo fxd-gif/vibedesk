@@ -329,7 +329,7 @@ Missing something? [Wish for a feature](https://github.com/fxd-gif/vibedesk/issu
 
 Updates are downloaded in the background from GitHub Releases and installed on the next start (or right away if no session is running).
 
-**You need** Windows 10 or 11 (64-bit) and [Claude Code](https://docs.claude.com/en/docs/claude-code) with a Claude Pro/Max subscription or an Anthropic API key. Node.js (used for the hook forwarder) and Claude Code itself are offered for installation on first start if they are missing (Node.js via `winget`, Claude Code via the official installer script from claude.ai).
+**You need** Windows 10 or 11 (64-bit) and [Claude Code](https://docs.claude.com/en/docs/claude-code) with a Claude Pro/Max subscription or an Anthropic API key. You don't need Node.js: since 2.1 the bridge to Claude Code is a small native program written in Rust. If Claude Code is missing, VibeDesk offers to install it on first start (via the official installer script from claude.ai).
 
 Costs shown in VibeDesk are **estimates** based on Anthropic's API prices. With a subscription you do not pay per token; the number is meant as orientation.
 
