@@ -17,6 +17,14 @@ interface Deps {
 const STATUS_WAIT_MS = 6000
 const RECT_WAIT_MS = 4000
 const SNAP_MAX_W = 1100
+// Claude verkleinert Bilder nach der langen Kante (ältere Modelle ab 1568 px) – ein hohes Fenster käme sonst unlesbar klein an
+const SNAP_MAX_EDGE = 1568
+
+/** Zielgröße für den Schnappschuss: höchstens SNAP_MAX_W breit und SNAP_MAX_EDGE an der langen Kante. */
+export function snapSize(w: number, h: number): { width: number; height: number } | null {
+  const k = Math.min(1, SNAP_MAX_W / w, SNAP_MAX_EDGE / Math.max(w, h))
+  return k < 1 ? { width: Math.max(1, Math.round(w * k)), height: Math.max(1, Math.round(h * k)) } : null
+}
 
 export function createAppTools(d: Deps) {
   const rects = new Map<string, (r: { x: number; y: number; width: number; height: number } | null) => void>()
@@ -90,7 +98,9 @@ export function createAppTools(d: Deps) {
     await new Promise((r) => setTimeout(r, wait * 1000))
     let img = await w.webContents.capturePage(rect)
     if (img.isEmpty()) return { text: 'Schnappschuss leer (VibeDesk minimiert?).', isError: true }
-    if (img.getSize().width > SNAP_MAX_W) img = img.resize({ width: SNAP_MAX_W })
+    const size = img.getSize()
+    const target = snapSize(size.width, size.height)
+    if (target) img = img.resize(target)
     const st = d.store.lastStatus(id)
     const err = st && !st.ok ? `\nACHTUNG, letzter Fehler: ${st.error}` : ''
     return { text: `So sieht „${d.store.meta(id)!.name}“ gerade aus (mit Fensterrahmen).${err}`, image: { mimeType: 'image/png', data: img.toPNG().toString('base64') } }
