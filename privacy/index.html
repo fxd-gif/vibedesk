@@ -1,0 +1,163 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#0c0f18">
+  <title>Privacy – VibeDesk</title>
+  <meta name="description" content="What VibeDesk stores on your PC, what it sends over the network and when, how phone pairing works, and how to delete everything.">
+  <link rel="canonical" href="https://fxd-gif.github.io/vibedesk/privacy/">
+  <meta property="og:title" content="Privacy – VibeDesk">
+  <meta property="og:description" content="What VibeDesk stores on your PC, what it sends over the network and when, how phone pairing works, and how to delete everything.">
+  <meta property="og:image" content="https://fxd-gif.github.io/vibedesk/img/og.jpg">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="VibeDesk: which Claude is waiting for you? Dock with session dots and a permission card.">
+  <meta property="og:url" content="https://fxd-gif.github.io/vibedesk/privacy/">
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="VibeDesk">
+  <meta name="twitter:card" content="summary_large_image">
+  <link rel="icon" href="../img/icon.png">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Instrument+Sans:ital,wght@0,400..700;1,400&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="../assets/site.css">
+  <script>document.documentElement.classList.add('js');setTimeout(function(){document.documentElement.classList.add('ready')},2600)</script>
+  <script src="../assets/ascii.js" defer></script>
+  <script src="../assets/site.js" defer></script>
+</head>
+<body>
+  <a class="skip" href="#main">Skip to content</a>
+  <header class="nav">
+    <div class="wrap nav-in">
+      <a class="brand" href="../" style="--d:80ms"><img src="../img/icon.png" alt="" width="30" height="30">VibeDesk</a>
+      <div class="nav-end" style="--d:260ms">
+        <details class="menu">
+          <summary><span class="m-desk">Features</span><span class="m-mobile">Menu</span><span class="m-ico" aria-hidden="true"></span></summary>
+          <nav class="menu-panel" aria-label="All pages">
+            <a href="../">Overview<small>Start page</small></a>
+            <hr>
+            <a href="../sessions/">Sessions<small>Status, approvals, queue</small></a>
+            <a href="../phone/">Phone<small>Companion in the browser</small></a>
+            <a href="../brain/">Brain<small>Project memory</small></a>
+            <a href="../merge-studio/">Merge Studio<small>Parallel sessions</small></a>
+            <a href="../ambience/">Ambience<small>Rain, lofi, Spotify</small></a>
+            <a href="../calm/">Calm<small>Zen mode, toolbox, dock</small></a>
+            <a href="../tools/">Tools<small>Editor, preview, Git, addons</small></a>
+            <a href="../social/">Social<small>Discord, lounge, streaming</small></a>
+            <hr>
+            <a href="https://github.com/fxd-gif/vibedesk">GitHub<small>Source code</small></a>
+            <a class="btn btn-light m-dl" href="https://fxd-gif.github.io/vibedesk/download/?start=1">Download for Windows</a>
+          </nav>
+        </details>
+        <a class="nav-gh" href="https://github.com/fxd-gif/vibedesk">GitHub</a>
+        <a class="btn btn-light btn-sm dl" href="https://fxd-gif.github.io/vibedesk/download/?start=1"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M3 5.5 10.5 4.4v7.1H3zm0 13 7.5 1.1v-7H3zm8.4 1.2L21 21v-8.4h-9.6zm0-15.4v7.2H21V3z"/></svg>Download</a>
+      </div>
+    </div>
+  </header>
+
+  <main id="main">
+    <div class="sky page-hero">
+      <canvas class="ascii" data-scene="contour" data-scroll data-seed="70" aria-hidden="true"></canvas>
+      <div class="wrap">
+        <div class="copy">
+          <p class="label crumbs"><a href="../">VibeDesk</a><span>/</span><span>Privacy</span></p>
+          <h1>Privacy statement</h1>
+          <p class="lead">VibeDesk runs on your PC. There is no account, no advertising and no analytics. It sends usage data only if you say yes, and then only an anonymous daily count.</p>
+        </div>
+      </div>
+    </div>
+
+    <section style="padding-top:0">
+      <div class="wrap"><div class="prose">
+        <p class="prose-meta">Last updated 19 December 2026 · applies to the VibeDesk app for Windows and to this website</p>
+
+        <h2>Who is responsible</h2>
+        <p>VibeDesk is a free, open-source project (MIT license), published on GitHub by <a href="https://github.com/fxd-gif">fxd-gif</a>. It is not affiliated with Anthropic. How the app behaves can be checked in the <a href="https://github.com/fxd-gif/vibedesk">source code</a>.</p>
+
+        <h2>What VibeDesk reads and stores on your PC</h2>
+        <ul>
+          <li><b>Claude Code events.</b> Sessions started in VibeDesk report their steps (prompts, tool calls, permission requests, results) to a local server on <code>127.0.0.1</code>, protected by a random token.</li>
+          <li><b>Claude Code transcripts</b> in <code>~/.claude/projects</code> are read to show the activity feed, todos and usage.</li>
+          <li><b>Project memory.</b> If the brain is on (default), notes about a project are kept in a <code>.vibedesk</code> folder inside that project. Notes about how you like to work are kept in VibeDesk's data folder.</li>
+          <li><b>App data</b> in <code>%APPDATA%\vibedesk</code>: settings, project list, usage statistics, budgets, notes, addons, scenes, tool windows, paired phones and an error log of at most about 256 KB.</li>
+          <li><b>Temporary files</b> in <code>%TEMP%\vibedesk</code>: settings for running sessions and pasted screenshots.</li>
+        </ul>
+        <p>None of this is uploaded to us. We run no server that receives your code, prompts, transcripts, notes or file names.</p>
+
+        <h2>What VibeDesk sends, where and when</h2>
+        <ul>
+          <li><b>Claude Code</b> sends your prompts and the code it needs to Anthropic, through your own plan or API key. VibeDesk uses the same route for features such as commit messages and reviews. Sessions with Gemini CLI or Codex go to Google or OpenAI in the same way. The provider's own privacy terms apply.</li>
+          <li><b>Updates:</b> on start, VibeDesk asks GitHub Releases for a new version and downloads it from there.</li>
+          <li><b>Lofi radio:</b> while music is on (default), your PC connects to the selected station: laut.fm, or ilovemusic.de or zeno.fm if you pick them.</li>
+          <li><b>Skills:</b> a skill you install from a link is downloaded from GitHub.</li>
+          <li><b>Git:</b> pushing, pulling and signing in contact your Git host when you do it.</li>
+          <li><b>Tools:</b> if you let VibeDesk install something, it is downloaded through winget or from claude.ai.</li>
+          <li><b>Optional, only after you turn them on:</b> Discord status (through your local Discord app), Discord webhook notifications (to the webhook address you enter), Spotify control, read-only Twitch chat, the phone companion, the Vibe Lounge and anonymous counting.</li>
+        </ul>
+        <p>These services see your IP address, as with any internet connection, and handle data under their own privacy terms.</p>
+
+        <h2>Anonymous counting (opt-in)</h2>
+        <p>VibeDesk asks once whether it may count your installation. It is off until you agree, and you can turn it off at any time under <b>Settings → Updates</b>. If it is on, VibeDesk sends two values every five minutes while it runs: a hash and the version number.</p>
+        <ul>
+          <li>The hash is calculated from a random ID on your PC and the current date. It changes every day, so days cannot be linked. The random ID itself is never sent.</li>
+          <li>No name, project, path or prompt is sent, and the counter does not store your IP address.</li>
+          <li>Daily hashes expire after 60 days, hourly counts and versions after 3 days.</li>
+          <li>The counter runs on Vercel with an Upstash Redis database. Both process the request on our behalf, and Vercel necessarily sees the IP address while handling it.</li>
+        </ul>
+
+        <h2>Phone companion and pairing</h2>
+        <p>The companion is off until you switch it on. While it runs, your phone can see session status and recent steps, send prompts, answer permission requests and put the PC to sleep or shut it down. Showing the whole terminal and sending keys each need a separate switch.</p>
+        <ul>
+          <li><b>Pairing code:</b> six digits, shown only on your PC, valid once, for five minutes and five attempts.</li>
+          <li><b>Device key:</b> each phone gets its own random key. The phone keeps the key, the PC stores only its SHA-256 hash with the phone's name and pairing date. At most ten phones are kept.</li>
+          <li><b>Connection:</b> on your own network the phone talks to the PC directly over HTTP, which is not encrypted. With “From anywhere” on (default once the companion runs), an HTTPS link goes through a Cloudflare quick tunnel. Cloudflare forwards this traffic and is technically able to see it. The link exists only while the companion runs.</li>
+          <li><b>Revoking:</b> sign out single phones in the companion window, or switch the companion off.</li>
+        </ul>
+
+        <h2>Vibe Lounge and Spotify</h2>
+        <p>The lounge finds other participants through public Nostr relays. That step is encrypted with the room code. Participants then connect directly and can see each other's IP address. The connection exists only while you are in a lounge.</p>
+        <p>For Spotify, VibeDesk uses your own Spotify app ID. The sign-in token stays on your PC and is encrypted with Windows when Windows offers it.</p>
+
+        <h2>Error reports</h2>
+        <p>The error log stays on your PC. “Report a bug” opens a pre-filled GitHub issue in your browser, with versions and the end of the log. User names in paths are masked. You see the text first, and nothing is sent unless you submit it. Submitted issues are public.</p>
+
+        <h2>How long data is kept, and how to delete it</h2>
+        <p>Local data stays until you delete it. Uninstalling removes the program but keeps your data, so a reinstall finds it again. To delete everything:</p>
+        <ul>
+          <li>Uninstall VibeDesk under <b>Settings → Apps</b> in Windows.</li>
+          <li>Delete the folders <code>%APPDATA%\vibedesk</code> and <code>%TEMP%\vibedesk</code>.</li>
+          <li>Delete the <code>.vibedesk</code> folder in each project if you no longer want its notes. Isolated sessions also keep their worktrees there, so save unfinished work first.</li>
+        </ul>
+        <p>Counting data cannot be traced back to you, so we cannot look up or delete single entries. It expires as described above.</p>
+
+        <h2>Security</h2>
+        <p>The local servers need random tokens, phones need a paired key, and shared scenes and tool windows run in a sandbox without network access. No system is perfectly secure: anyone who controls your Windows account can read VibeDesk's local files. Please report security problems privately through the <a href="https://github.com/fxd-gif/vibedesk/security">Security tab</a> on GitHub.</p>
+
+        <h2>This website</h2>
+        <p>The site is hosted on GitHub Pages and loads fonts from Google Fonts and release information from GitHub. Those services receive your IP address when you open a page. A YouTube video loads only after you click it, from youtube-nocookie.com. We set no cookies and use no analytics.</p>
+
+        <h2>Questions and changes</h2>
+        <p>Ask in a <a href="https://github.com/fxd-gif/vibedesk/issues">GitHub issue</a>, and leave out anything private because issues are public. If this statement changes, the date at the top changes too, and earlier versions stay visible in the public Git history.</p>
+      </div></div>
+    </section>
+  </main>
+
+  <footer>
+    <div class="wrap">
+      <div class="foot">
+        <div class="foot-brand">
+          <a class="brand" href="../"><img src="../img/icon.png" alt="" width="30" height="30">VibeDesk</a>
+          <p>A calm desk for Claude Code on Windows. Free and open source (MIT). Not affiliated with Anthropic.</p>
+        </div>
+        <div class="foot-cols">
+          <div><h2>Features</h2><ul><li><a href="../sessions/">Sessions</a></li><li><a href="../phone/">Phone companion</a></li><li><a href="../brain/">The brain</a></li><li><a href="../merge-studio/">Merge Studio</a></li><li><a href="../ambience/">Ambience &amp; music</a></li><li><a href="../calm/">Calm by default</a></li><li><a href="../tools/">Tools</a></li><li><a href="../social/">Social &amp; streaming</a></li></ul></div>
+          <div><h2>Guides</h2><ul><li><a href="../guides/claude-code-multiple-sessions-windows/">Parallel sessions</a></li><li><a href="../guides/claude-code-notifications-windows/">Notifications</a></li><li><a href="../guides/claude-code-approve-from-phone/">Approve from your phone</a></li><li><a href="../guides/claude-code-gui-windows/">Claude Code GUIs</a></li></ul></div>
+          <div><h2>Project</h2><ul><li><a href="https://fxd-gif.github.io/vibedesk/download/">Download</a></li><li><a href="https://github.com/fxd-gif/vibedesk">GitHub</a></li><li><a href="https://github.com/fxd-gif/vibedesk/releases">Releases</a></li><li><a href="https://github.com/fxd-gif/vibedesk/issues">Issues</a></li><li><a href="https://github.com/fxd-gif/vibedesk/security">Security</a></li><li><a href="../privacy/">Privacy</a></li></ul></div>
+        </div>
+      </div>
+      <div class="foot-base"><span>VibeDesk · Windows 10/11 · MIT</span><a href="#main">Back to top ↑</a></div>
+    </div>
+  </footer>
+</body>
+</html>
