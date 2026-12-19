@@ -7,6 +7,12 @@ Abschnitte: `### Neu`, `### Verbessert`, `### Entfernt`
 
 ## Unveröffentlicht
 
+## 2.1.1
+
+### Verbessert
+
+- **Weiter nach dem Limit geht nicht mehr verloren:** Zeichnete das Terminal die alte Limit-Meldung kurz nach dem Reset noch einmal, hielt VibeDesk sie für ein neues Limit und verschob das Weitermachen um einen ganzen Tag. Jetzt bleibt der Plan stehen. Ist das Limit trotz Reset noch nicht frei, versucht VibeDesk es alle paar Minuten noch bis zu dreimal. Macht Claude Code schon selbst weiter, hält sich VibeDesk heraus, und Sessions, die gar nicht am Limit waren, bekommen keinen Auftrag mehr, sobald ihre Runde durchgelaufen ist
+
 ## 2.1.0
 
 ### Neu
